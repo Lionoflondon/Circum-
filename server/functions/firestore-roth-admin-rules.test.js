@@ -1,0 +1,39 @@
+/* eslint-disable max-len */
+const {test, before, after} = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {initializeTestEnvironment, assertFails, assertSucceeds} = require("@firebase/rules-unit-testing");
+const {collection, doc, getDocs, setDoc} = require("firebase/firestore");
+
+const projectId = "demo-circum-roth-admin-rules";
+let env;
+
+before(async () => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "Firestore emulator required");
+  env = await initializeTestEnvironment({projectId, firestore: {
+    rules: fs.readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8"),
+  }});
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "rothGrantCampaigns/campaign-1"), {name: "Test", createdAt: new Date()});
+    await setDoc(doc(db, "rothAdminGrants/grant-1"), {recipientUid: "user-1", status: "completed"});
+  });
+});
+
+after(async () => {
+  if (env) await env.cleanup();
+});
+
+test("finance admins can read Roth campaign and individual grant history", async () => {
+  const db = env.authenticatedContext("finance-1", {role: "finance_admin"}).firestore();
+  assert.equal((await assertSucceeds(getDocs(collection(db, "rothGrantCampaigns")))).size, 1);
+  assert.equal((await assertSucceeds(getDocs(collection(db, "rothAdminGrants")))).size, 1);
+});
+
+test("non-finance users cannot read Roth history and finance admins cannot write it", async () => {
+  const ordinaryDb = env.authenticatedContext("user-2").firestore();
+  await assertFails(getDocs(collection(ordinaryDb, "rothGrantCampaigns")));
+  const financeDb = env.authenticatedContext("finance-2", {role: "finance_admin"}).firestore();
+  await assertFails(setDoc(doc(financeDb, "rothAdminGrants/forged"), {amountRoth: 100}));
+});
