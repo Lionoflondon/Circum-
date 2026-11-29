@@ -1274,18 +1274,6 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Roth Admin history contains recipient and financial audit data. Finance
-    // admins may inspect it in Admin; all mutations remain backend-only.
-    match /rothGrantCampaigns/{campaignId} {
-      allow read: if isFinanceAdmin();
-      allow create, update, delete: if false;
-    }
-
-    match /rothAdminGrants/{grantId} {
-      allow read: if isFinanceAdmin();
-      allow create, update, delete: if false;
-    }
-
     match /{document=**} {
       allow read: if false;
       allow write: if false;
