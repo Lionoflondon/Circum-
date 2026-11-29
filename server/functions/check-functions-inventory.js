@@ -73,6 +73,15 @@ const staleSourceNotDeployed = classification ?
 const classificationMatches = Boolean(classification) &&
   unexpectedDeployedMissing.length === 0 && staleDeployedMissing.length === 0 &&
   unexpectedSourceNotDeployed.length === 0 && staleSourceNotDeployed.length === 0;
+const classificationDriftNames = new Set([
+  ...unexpectedDeployedMissing,
+  ...staleDeployedMissing,
+  ...unexpectedSourceNotDeployed,
+  ...staleSourceNotDeployed,
+]);
+const exactExistingSourceScope = deploymentScope.length > 0 &&
+  deploymentScope.every((name) => deployedSet.has(name) && exportedSet.has(name) &&
+    !classificationDriftNames.has(name));
 const exactRestorableScope = allowRestorableScope && deploymentScope.length > 0 &&
   deploymentScope.length === scopeNotDeployed.length &&
   scopeNotDeployed.every((name) => restorableCompatibility.has(name));
@@ -98,7 +107,7 @@ console.log(JSON.stringify({
   },
 }, null, 2));
 
-if (classification && !classificationMatches) {
+if (classification && !classificationMatches && !exactExistingSourceScope) {
   console.error(
       "Production Functions inventory differs from the reviewed classification. " +
       "Stop and reconcile the drift before deployment.",

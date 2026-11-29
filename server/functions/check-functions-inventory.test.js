@@ -163,3 +163,26 @@ test("classification drift fails closed", () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /differs from the reviewed classification/);
 });
+
+test("an exact deployed source scope can proceed past unrelated inventory drift", () => {
+  const result = runClassifiedInventory(
+      [...exportsList, "unexpectedFunction"],
+      [],
+      ["reviewedLegacyFunction"],
+      {scope: `functions:${exportsList[0]}`},
+  );
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /"scopeNotDeployed": \[\]/);
+  assert.match(result.stdout, /"classificationMatches": false/);
+});
+
+test("an exact scope still fails when its own deployed function conflicts with source", () => {
+  const result = runClassifiedInventory(
+      [...exportsList, "unexpectedFunction"],
+      [],
+      ["reviewedLegacyFunction"],
+      {scope: "functions:unexpectedFunction"},
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /differs from the reviewed classification/);
+});
