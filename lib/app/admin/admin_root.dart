@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'admin_phase1_shell.dart';
@@ -9,17 +10,165 @@ class AdminRoot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const accent = Color(0xFF0A84FF);
+    const canvas = Color(0xFF080B12);
+    const surface = Color(0xFF151A24);
+    const outline = Color(0x2BFFFFFF);
+    final base = ThemeData(
+      brightness: Brightness.dark,
+      platform: TargetPlatform.iOS,
+      scaffoldBackgroundColor: canvas,
+      canvasColor: surface,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: Brightness.dark,
+        surface: surface,
+      ),
+      fontFamily: 'CupertinoSystemText',
+      fontFamilyFallback: const [
+        '-apple-system',
+        'BlinkMacSystemFont',
+        'Segoe UI',
+        'Arial',
+      ],
+      useMaterial3: true,
+    );
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Circum Admin',
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF07090F),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF00B8FF),
-          brightness: Brightness.dark,
+      theme: base.copyWith(
+        primaryColor: accent,
+        highlightColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
+        cardTheme: const CardThemeData(
+          color: surface,
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(18)),
+            side: BorderSide(color: outline),
+          ),
         ),
-        useMaterial3: true,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: canvas,
+          foregroundColor: Color(0xFFF5F7FC),
+          elevation: 0,
+          centerTitle: false,
+          titleTextStyle: TextStyle(
+            fontFamily: 'CupertinoSystemDisplay',
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.35,
+            color: Color(0xFFF5F7FC),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: surface,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
+          hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.48)),
+          labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.68)),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: outline),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: outline),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: accent, width: 1.5),
+          ),
+          errorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: Color(0xFFFF6961)),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(44, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: const TextStyle(
+              fontFamily: 'CupertinoSystemText',
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(44, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            side: const BorderSide(color: outline),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: const TextStyle(
+              fontFamily: 'CupertinoSystemText',
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
+            ),
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(44, 44),
+            foregroundColor: const Color(0xFF64D2FF),
+            textStyle: const TextStyle(
+              fontFamily: 'CupertinoSystemText',
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.2,
+            ),
+          ),
+        ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          titleTextStyle: const TextStyle(
+            fontFamily: 'CupertinoSystemDisplay',
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.3,
+            color: Color(0xFFF5F7FC),
+          ),
+        ),
+        dividerTheme: const DividerThemeData(
+          color: outline,
+          thickness: 0.6,
+          space: 1,
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: surface,
+          indicatorColor: accent.withValues(alpha: 0.22),
+          elevation: 0,
+          height: 64,
+          labelTextStyle: WidgetStatePropertyAll(
+            const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+          ),
+        ),
+      ),
+      builder: (context, child) => CupertinoTheme(
+        data: const CupertinoThemeData(
+          brightness: Brightness.dark,
+          primaryColor: accent,
+          scaffoldBackgroundColor: canvas,
+          barBackgroundColor: surface,
+          applyThemeToAll: false,
+        ),
+        child: child ?? const SizedBox.shrink(),
       ),
       home: const AdminPhaseOneShell(),
     );
@@ -89,11 +238,11 @@ class AdminHome extends StatelessWidget {
                           physics: const NeverScrollableScrollPhysics(),
                           gridDelegate:
                               const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 260,
-                            mainAxisExtent: 118,
-                            crossAxisSpacing: 16,
-                            mainAxisSpacing: 16,
-                          ),
+                                maxCrossAxisExtent: 260,
+                                mainAxisExtent: 118,
+                                crossAxisSpacing: 16,
+                                mainAxisSpacing: 16,
+                              ),
                           itemCount: _sections.length,
                           itemBuilder: (context, index) {
                             return _AdminSectionTile(label: _sections[index]);
@@ -183,13 +332,17 @@ class _DeliveryAdjustmentReviewQueueState
                   );
                 }
                 final docs = snapshot.data!.docs.toList()
-                  ..sort((a, b) => _millis(b.data()['createdAt'])
-                      .compareTo(_millis(a.data()['createdAt'])));
+                  ..sort(
+                    (a, b) => _millis(
+                      b.data()['createdAt'],
+                    ).compareTo(_millis(a.data()['createdAt'])),
+                  );
                 if (docs.isEmpty) {
                   return Text(
                     'No discrepancy reports awaiting review.',
-                    style:
-                        TextStyle(color: Colors.white.withValues(alpha: 0.66)),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.66),
+                    ),
                   );
                 }
                 return Column(
@@ -238,11 +391,12 @@ class _DeliveryAdjustmentCardState extends State<_DeliveryAdjustmentCard> {
       await FirebaseFunctions.instance
           .httpsCallable('reviewDeliveryAdjustment')
           .call({
-        'adjustmentId': widget.id,
-        'decision': decision,
-        'note':
-            _note.text.trim().isEmpty ? 'Reviewed in Circum Admin' : _note.text,
-      });
+            'adjustmentId': widget.id,
+            'decision': decision,
+            'note': _note.text.trim().isEmpty
+                ? 'Reviewed in Circum Admin'
+                : _note.text,
+          });
       if (mounted) setState(() => _message = 'Decision recorded.');
     } on FirebaseFunctionsException catch (error) {
       if (mounted) {
@@ -278,8 +432,10 @@ class _DeliveryAdjustmentCardState extends State<_DeliveryAdjustmentCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Adjustment ${widget.id}',
-                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(
+                'Adjustment ${widget.id}',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 16,
@@ -300,10 +456,11 @@ class _DeliveryAdjustmentCardState extends State<_DeliveryAdjustmentCard> {
                   _fact('Observed weight', observations['observedWeightKg']),
                   _fact('Vehicle', observations['observedVehicleType']),
                   _fact(
-                      'IRIS vehicle',
-                      (iris['recommendation'] is Map)
-                          ? (iris['recommendation'] as Map)['vehicleType']
-                          : null),
+                    'IRIS vehicle',
+                    (iris['recommendation'] is Map)
+                        ? (iris['recommendation'] as Map)['vehicleType']
+                        : null,
+                  ),
                 ],
               ),
               if ('${data['riderNotes'] ?? ''}'.trim().isNotEmpty) ...[
@@ -315,7 +472,8 @@ class _DeliveryAdjustmentCardState extends State<_DeliveryAdjustmentCard> {
                   .isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
-                    'Sender statement: ${data['senderNotes'] ?? data['senderStatement']}'),
+                  'Sender statement: ${data['senderNotes'] ?? data['senderStatement']}',
+                ),
               ],
               if (photos.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -338,8 +496,9 @@ class _DeliveryAdjustmentCardState extends State<_DeliveryAdjustmentCard> {
                             height: 72,
                             alignment: Alignment.center,
                             color: Colors.white.withValues(alpha: 0.08),
-                            child:
-                                const Icon(Icons.image_not_supported_rounded),
+                            child: const Icon(
+                              Icons.image_not_supported_rounded,
+                            ),
                           ),
                         ),
                       ),
@@ -363,8 +522,10 @@ class _DeliveryAdjustmentCardState extends State<_DeliveryAdjustmentCard> {
               ],
               if (_message != null) ...[
                 const SizedBox(height: 10),
-                Text(_message!,
-                    style: const TextStyle(color: Color(0xFF7DD3FC))),
+                Text(
+                  _message!,
+                  style: const TextStyle(color: Color(0xFF7DD3FC)),
+                ),
               ],
               const SizedBox(height: 12),
               Wrap(
@@ -379,8 +540,9 @@ class _DeliveryAdjustmentCardState extends State<_DeliveryAdjustmentCard> {
                     child: const Text('Reject'),
                   ),
                   TextButton(
-                    onPressed:
-                        _busy ? null : () => _review('request_more_evidence'),
+                    onPressed: _busy
+                        ? null
+                        : () => _review('request_more_evidence'),
                     child: const Text('Request more evidence'),
                   ),
                 ],
