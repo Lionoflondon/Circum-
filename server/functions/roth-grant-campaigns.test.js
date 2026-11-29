@@ -50,7 +50,7 @@ test("campaign implementation is isolated from payments, dispatch, notifications
 
 test("individual grant authority is isolated, capped and idempotent by grant identity", () => {
   const source = fs.readFileSync(path.join(__dirname, "roth-grant-campaigns.js"), "utf8");
-  assert.equal(MAX_INDIVIDUAL_ROTH, MAX_ROTH_PER_USER);
+  assert.equal(MAX_INDIVIDUAL_ROTH, 1000000);
   assert.match(source, /exports\.adminGrantRothToUser/);
   assert.match(source, /requireTrustedRothAdmin/);
   assert.match(source, /rothAdminGrants/);

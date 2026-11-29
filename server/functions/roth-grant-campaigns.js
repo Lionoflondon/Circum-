@@ -12,7 +12,7 @@ const MAX_ROTH_PER_USER = 1000;
 const MAX_CAMPAIGN_ROTH = 1000000;
 const MAX_RECIPIENTS = 100000;
 const CLAIM_TTL_MS = 10 * 60 * 1000;
-const MAX_INDIVIDUAL_ROTH = MAX_ROTH_PER_USER;
+const MAX_INDIVIDUAL_ROTH = 1000000;
 
 function clean(value) {
   return `${value || ""}`.trim();
