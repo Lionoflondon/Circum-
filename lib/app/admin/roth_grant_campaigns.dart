@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 class RothGrantCampaignsModule extends StatefulWidget {
@@ -30,6 +31,9 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
   String? _grantHistoryError;
   bool _refreshGrantHistoryAfterLoad = false;
   String? _campaignId;
+  String? _campaignCreatedBy;
+  String? _dryRunBy;
+  String? _campaignApprovedBy;
   Map<String, dynamic>? _dryRun;
   bool _busy = false;
   String? _message;
@@ -119,6 +123,10 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       });
       setState(() {
         _campaignId = '${result['campaignId']}';
+        _campaignCreatedBy = '${result['createdBy'] ?? ''}';
+        _dryRun = null;
+        _dryRunBy = null;
+        _campaignApprovedBy = null;
         _message = 'Campaign created. Run a dry run before approval.';
       });
     } on FirebaseFunctionsException catch (error) {
@@ -210,6 +218,9 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       final result = await _call('dryRunRothGrantCampaign', {'campaignId': id});
       setState(() {
         _dryRun = result;
+        _campaignCreatedBy = '${result['createdBy'] ?? _campaignCreatedBy ?? ''}';
+        _dryRunBy = '${result['dryRunBy'] ?? ''}';
+        _campaignApprovedBy = null;
         _message = 'Dry run complete. No wallets or ledgers were changed.';
       });
     } on FirebaseFunctionsException catch (error) {
@@ -222,13 +233,44 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
   Future<void> _approve() async {
     final id = _campaignId;
     if (id == null) return;
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    if (_dryRunBy == null || _dryRunBy!.isEmpty ||
+        currentUid == _dryRunBy || currentUid == _campaignCreatedBy) {
+      setState(() => _message =
+          'Campaign approval must come from a Finance Admin distinct from the campaign creator and dry-run maker.');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Approve Roth campaign'),
+            content: Text(
+              'Campaign creator: ${_campaignCreatedBy ?? 'Unavailable'}\nDry-run maker: $_dryRunBy\nYour account: $currentUid\n\nConfirm the eligible recipient count, total issuance, and definition hash before approving.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Approve campaign'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!confirmed || !mounted) return;
     setState(() {
       _busy = true;
       _message = null;
     });
     try {
-      await _call('approveRothGrantCampaign', {'campaignId': id});
-      setState(() => _message = 'Campaign approved.');
+      final result = await _call('approveRothGrantCampaign', {'campaignId': id});
+      setState(() {
+        _campaignApprovedBy = '${result['approvedBy'] ?? ''}';
+        _message = 'Campaign approved by $_campaignApprovedBy.';
+      });
     } on FirebaseFunctionsException catch (error) {
       setState(() => _message = error.message ?? 'Approval failed.');
     } finally {
@@ -239,7 +281,12 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
   Future<void> _execute() async {
     final id = _campaignId;
     final dryRun = _dryRun;
-    if (id == null || dryRun == null) return;
+    if (id == null || dryRun == null || _campaignApprovedBy == null ||
+        _campaignApprovedBy!.isEmpty) {
+      setState(() => _message =
+          'A second Finance Admin must approve this dry run before execution.');
+      return;
+    }
     final count = dryRun['eligibleRecipients'] ?? 0;
     final total = dryRun['estimatedRothLiability'] ?? 0;
     final confirmed = await showDialog<bool>(
@@ -393,7 +440,9 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
               icon: const Icon(Icons.verified),
               label: const Text('Approve')),
           FilledButton.icon(
-              onPressed: _busy || _dryRun == null ? null : _execute,
+              onPressed: _busy || _dryRun == null || _campaignApprovedBy == null
+                  ? null
+                  : _execute,
               icon: const Icon(Icons.play_arrow),
               label: const Text('Execute batch')),
           OutlinedButton.icon(
@@ -429,6 +478,9 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
                             'Estimated issuance: ${_dryRun!['estimatedRothLiability'] ?? 0} Roth'),
                         Text(
                             'Definition hash: ${_dryRun!['definitionHash'] ?? 'Unavailable'}'),
+                        Text('Dry-run maker: ${_dryRunBy ?? 'Unavailable'}'),
+                        Text('Campaign creator: ${_campaignCreatedBy ?? 'Unavailable'}'),
+                        Text('Independent approver: ${_campaignApprovedBy ?? 'Required before execution'}'),
                       ]))),
         ],
         if (_message != null) ...[
