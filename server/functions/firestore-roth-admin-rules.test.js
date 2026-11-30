@@ -34,10 +34,9 @@ test("finance admins can read Roth campaign and individual grant history", async
 
 test("finance admins can page through Roth grant timestamps without skips or duplicates", async () => {
   const db = env.authenticatedContext("finance-pagination-fixture", {role: "finance_admin"}).firestore();
+  await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (context) => {
     const fixtureDb = context.firestore();
-    await env.clearFirestore();
-    const createdAt = new Date(1700000000000);
     await Promise.all(Array.from({length: 28}, (_, index) => {
       const suffix = String(index).padStart(2, "0");
       return setDoc(doc(fixtureDb, `rothAdminGrants/pagination-fixture-${suffix}`), {
@@ -45,7 +44,7 @@ test("finance admins can page through Roth grant timestamps without skips or dup
         amountRoth: 1,
         reason: "Emulator pagination fixture only",
         status: "completed",
-        createdAt,
+        createdAt: new Date(1700000000000 + index * 1000),
       });
     }));
   });
