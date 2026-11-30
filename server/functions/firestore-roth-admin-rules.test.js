@@ -68,7 +68,7 @@ test("finance admins can page through Roth grant timestamps without skips or dup
     cursor = page.docs[page.docs.length - 1];
   }
 
-  assert.deepEqual(pageSizes, [25, 4]);
+  assert.deepEqual(pageSizes, [25, 3]);
   assert.equal(ids.length, 28);
   assert.equal(new Set(ids).size, 28);
 });
