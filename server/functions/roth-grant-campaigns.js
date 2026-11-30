@@ -7,7 +7,7 @@ const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore"
 const {getAuth} = require("firebase-admin/auth");
 const {BALANCE_TYPES, TRANSACTION_TYPES, roundMoney} = require("./roth-ledger-core");
 const {recordRothMovement} = require("./roth-ledger");
-const {resolveAdminActor} = require("./admin-auth");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const MAX_ROTH_PER_USER = 1000;
 const MAX_CAMPAIGN_ROTH = 1000000;

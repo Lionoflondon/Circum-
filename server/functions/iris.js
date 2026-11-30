@@ -7,7 +7,7 @@ const {
   customerSafeIris,
   privateIris,
 } = require("./iris-core");
-const {resolveAdminActor} = require("./admin-auth");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const IRIS_ADJUDICATION_DECISIONS = new Set([
   "allowed", "referral_required", "unsupported", "prohibited",

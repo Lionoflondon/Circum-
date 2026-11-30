@@ -3,7 +3,7 @@ const functions = require("firebase-functions/v1");
 const {adminCallable} = require("./admin-permissions");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
-const {resolveAdminActor} = require("./admin-auth");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = 10 * 1024 * 1024;
