@@ -493,7 +493,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         if (_grantHistoryError != null)
-          Text('Grant history unavailable: $_grantHistoryError'),
+          const Text('Grant history is temporarily unavailable.'),
         if (_grantHistory.isEmpty && _grantHistoryLoading)
           const LinearProgressIndicator(),
         if (_grantHistory.isEmpty &&
@@ -503,10 +503,10 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         for (final grant in _grantHistory)
           ListTile(
             title: Text(
-              '${grant.data()['amountRoth'] ?? 'Amount unavailable'} Roth · ${grant.data()['status'] ?? 'status unknown'}',
+              '${grant.data()['amountRoth'] ?? 'Amount unavailable'} Roth · ${_grantHistoryStatus(grant.data()['status'])}',
             ),
             subtitle: Text(
-              'Recipient ${grant.data()['recipientUid'] ?? 'unknown'} · ${grant.data()['reason'] ?? 'No reason recorded'} · transaction ${grant.data()['transactionId'] ?? 'pending'}',
+              'Recipient ${_maskedGrantRecipient(grant.data()['recipientUid'])} · Reason: ${grant.data()['reason'] ?? 'Not provided'} · ${_hasGrantReference(grant.data()['transactionId']) ? 'Grant reference saved' : 'Grant reference pending'}',
               maxLines: 3,
             ),
             isThreeLine: true,
@@ -548,9 +548,9 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
                 children: snapshot.data!.docs.map((doc) {
               final data = doc.data();
               return ListTile(
-                  title: Text('${data['name'] ?? doc.id}'),
+                  title: Text('${data['name'] ?? 'Unnamed campaign'}'),
                   subtitle: Text(
-                      '${data['status'] ?? 'unknown'} · ${data['estimatedRecipients'] ?? 0} recipients'),
+                      '${_grantHistoryStatus(data['status'])} · ${data['estimatedRecipients'] ?? 0} recipients'),
                   onTap: () => setState(() {
                         _campaignId = doc.id;
                         _dryRun = null;
@@ -561,4 +561,30 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       ],
     );
   }
+}
+
+String _grantHistoryStatus(Object? value) {
+  final status = value?.toString().trim().toLowerCase() ?? '';
+  return switch (status) {
+    'completed' => 'Completed',
+    'approved' => 'Approved',
+    'pending' => 'Pending',
+    'queued' => 'Queued',
+    'failed' => 'Failed',
+    'cancelled' => 'Cancelled',
+    'draft' => 'Draft',
+    'unknown' || '' => 'Status not provided',
+    _ => status.replaceAll('_', ' '),
+  };
+}
+
+String _maskedGrantRecipient(Object? value) {
+  final id = value?.toString().trim() ?? '';
+  if (id.isEmpty || id == 'null' || id == 'unknown') return 'Not provided';
+  return 'account ending ${id.substring(id.length > 4 ? id.length - 4 : 0)}';
+}
+
+bool _hasGrantReference(Object? value) {
+  final reference = value?.toString().trim() ?? '';
+  return reference.isNotEmpty && reference != 'null' && reference != 'pending';
 }
