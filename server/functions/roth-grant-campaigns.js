@@ -120,10 +120,13 @@ async function loadDefinition(campaign) {
 
 function assertCampaignApprover(campaign, actorUid) {
   const creator = clean(campaign.createdBy || campaign.dryRunBy);
-  if (!creator || creator === clean(actorUid)) {
+  const dryRunMaker = clean(campaign.dryRunBy);
+  const approver = clean(actorUid);
+  if (!creator || !dryRunMaker || creator === approver ||
+      dryRunMaker === approver) {
     throw new functions.https.HttpsError(
         "failed-precondition",
-        "A different Finance Admin must approve this Roth campaign.",
+        "A Finance Admin distinct from both the campaign creator and dry-run maker must approve this Roth campaign.",
     );
   }
 }
@@ -158,7 +161,7 @@ exports.createRothGrantCampaign = functions.runWith({enforceAppCheck: true}).htt
   const hash = definitionHash(definition);
   await ref.create({campaignId, ...definition, definition, definitionHash: hash, status: "draft", createdBy: actor.uid, createdAt: FieldValue.serverTimestamp(), estimatedRecipients: 0, estimatedRothLiability: 0, actualRecipients: 0, actualRothGranted: 0, failureCount: 0});
   await audit(db, actor, campaignId, "roth_grant_campaign_created", {definitionHash: hash});
-  return {campaignId, status: "draft", definitionHash: hash};
+  return {campaignId, status: "draft", createdBy: actor.uid, definitionHash: hash};
 });
 
 exports.adminGrantRothToUser = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
@@ -174,6 +177,7 @@ exports.adminGrantRothToUser = functions.runWith({enforceAppCheck: true}).https.
   }
   const requestedUid = clean(data.recipientUid || data.userId);
   const requestedEmail = clean(data.recipientEmail || data.email).toLowerCase();
+  const reference = clean(data.reference);
   if (!requestedUid && !requestedEmail) {
     throw new functions.https.HttpsError("invalid-argument", "A valid recipient UID or email is required.");
   }
@@ -184,19 +188,44 @@ exports.adminGrantRothToUser = functions.runWith({enforceAppCheck: true}).https.
     throw new functions.https.HttpsError("invalid-argument", "A valid recipient UID is required.");
   }
   const grantRef = db.collection("rothAdminGrants").doc(grantId);
-  const existing = await grantRef.get();
-  if (existing.exists) {
-    const prior = existing.data();
-    if (prior.recipientUid !== uid || Number(prior.amountRoth) !== amount || prior.reason !== reason) {
-      throw new functions.https.HttpsError("already-exists", "Grant ID is already used for different grant data.");
-    }
-    if (prior.status === "completed") {
-      return {grantId, recipientUid: uid, amountRoth: amount, transactionId: prior.transactionId, idempotentReplay: true};
-    }
-  }
   const userDoc = await db.collection("users").doc(uid).get();
   assertIndividualEligibility(uid, userDoc.exists ? userDoc.data() : {});
-  await grantRef.set({grantId, recipientUid: uid, recipientEmail: user.email || null, amountRoth: amount, reason, status: "pending", actorUid: actor.uid, actorEmail: actor.email || null, idempotencyKey: `admin_roth_grant:${grantId}:${uid}`, updatedAt: FieldValue.serverTimestamp(), createdAt: existing.exists ? (existing.data().createdAt || FieldValue.serverTimestamp()) : FieldValue.serverTimestamp()}, {merge: true});
+  const claimed = await db.runTransaction(async (transaction) => {
+    const existing = await transaction.get(grantRef);
+    if (existing.exists) {
+      const prior = existing.data();
+      if (prior.recipientUid !== uid || Number(prior.amountRoth) !== amount ||
+          prior.reason !== reason || clean(prior.reference) !== reference ||
+          (prior.actorUid && prior.actorUid !== actor.uid)) {
+        throw new functions.https.HttpsError("already-exists", "Grant ID is already used for different grant data.");
+      }
+      if (prior.status === "completed") {
+        return {completed: true, transactionId: prior.transactionId};
+      }
+      transaction.set(grantRef, {
+        updatedAt: FieldValue.serverTimestamp(),
+      }, {merge: true});
+      return {completed: false};
+    }
+    transaction.create(grantRef, {
+      grantId,
+      recipientUid: uid,
+      recipientEmail: user.email || null,
+      amountRoth: amount,
+      reason,
+      reference,
+      status: "pending",
+      actorUid: actor.uid,
+      actorEmail: actor.email || null,
+      idempotencyKey: `admin_roth_grant:${grantId}:${uid}`,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return {completed: false};
+  });
+  if (claimed.completed) {
+    return {grantId, recipientUid: uid, amountRoth: amount, transactionId: claimed.transactionId, idempotentReplay: true};
+  }
   const result = await recordRothMovement({
     db, userId: uid, uid, userEmail: user.email || null, amount,
     balanceType: BALANCE_TYPES.rothCredit, type: TRANSACTION_TYPES.adminCredit,
@@ -204,11 +233,39 @@ exports.adminGrantRothToUser = functions.runWith({enforceAppCheck: true}).https.
     transactionId: `roth_admin_grant_${grantId}_${uid}`,
     idempotencyKey: `admin_roth_grant:${grantId}:${uid}`,
     relatedEntityId: grantId,
-    metadata: {source: "admin_individual_grant", sourceType: "admin_roth_grant", grantId, reason, targetUid: uid, reference: clean(data.reference)},
+    metadata: {source: "admin_individual_grant", sourceType: "admin_roth_grant", grantId, reason, targetUid: uid, reference},
   });
-  await grantRef.update({status: "completed", transactionId: result.transactionId, ledgerId: result.transactionId, completedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()});
-  await audit(db, actor, grantId, "roth_individual_grant_completed", {targetUid: uid, amountRoth: amount, reason, grantId, ledgerId: result.transactionId});
-  return {grantId, recipientUid: uid, amountRoth: amount, transactionId: result.transactionId, idempotentReplay: false};
+  const auditRef = db.collection("adminAuditLogs").doc(`roth_individual_grant_${grantId}`);
+  const replay = await db.runTransaction(async (transaction) => {
+    const [grantSnapshot, auditSnapshot] = await transaction.getAll(grantRef, auditRef);
+    const prior = grantSnapshot.exists ? grantSnapshot.data() : {};
+    if (prior.recipientUid !== uid || Number(prior.amountRoth) !== amount ||
+        prior.reason !== reason || clean(prior.reference) !== reference ||
+        prior.actorUid !== actor.uid) {
+      throw new functions.https.HttpsError("failed-precondition", "The Roth grant claim changed while the request was processing.");
+    }
+    if (prior.status === "completed") return true;
+    transaction.set(grantRef, {
+      status: "completed",
+      transactionId: result.transactionId,
+      ledgerId: result.transactionId,
+      completedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, {merge: true});
+    if (!auditSnapshot.exists) {
+      transaction.create(auditRef, {
+        adminUserId: actor.uid,
+        adminEmail: actor.email || null,
+        actionType: "roth_individual_grant_completed",
+        recordType: "rothAdminGrants",
+        recordId: grantId,
+        newValue: {targetUid: uid, amountRoth: amount, reason, reference: reference || null, grantId, ledgerId: result.transactionId},
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+    return false;
+  });
+  return {grantId, recipientUid: uid, amountRoth: amount, transactionId: result.transactionId, idempotentReplay: replay};
 });
 
 exports.dryRunRothGrantCampaign = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
@@ -242,7 +299,7 @@ exports.dryRunRothGrantCampaign = functions.runWith({enforceAppCheck: true}).htt
   }
   await ref.update({status: "dry_run_complete", definitionHash: definitionHash(definition), dryRunBy: actor.uid, dryRunAt: FieldValue.serverTimestamp(), estimatedRecipients: eligible.length, estimatedRothLiability: roundMoney(eligible.length * definition.rothPerUser), excludedAccountCount: users.size - eligible.length, exclusionReasons: counts});
   await audit(db, actor, campaignId, "roth_grant_campaign_dry_run", {eligibleRecipients: eligible.length, estimatedRothLiability: roundMoney(eligible.length * definition.rothPerUser)});
-  return {campaignId, rothPerUser: definition.rothPerUser, eligibleRecipients: eligible.length, excludedRecipients: users.size - eligible.length, estimatedRothLiability: roundMoney(eligible.length * definition.rothPerUser), exclusionReasons: counts, sampleEligibleUids: eligible.slice(0, 20).map((doc) => doc.id), definitionHash: definitionHash(definition)};
+  return {campaignId, createdBy: campaign.createdBy || null, dryRunBy: actor.uid, rothPerUser: definition.rothPerUser, eligibleRecipients: eligible.length, excludedRecipients: users.size - eligible.length, estimatedRothLiability: roundMoney(eligible.length * definition.rothPerUser), exclusionReasons: counts, sampleEligibleUids: eligible.slice(0, 20).map((doc) => doc.id), definitionHash: definitionHash(definition)};
 });
 
 exports.approveRothGrantCampaign = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
@@ -262,7 +319,7 @@ exports.approveRothGrantCampaign = functions.runWith({enforceAppCheck: true}).ht
     transaction.update(ref, {status: "approved", approvedBy: actor.uid, approvedAt: FieldValue.serverTimestamp(), approvedDefinitionHash: campaign.definitionHash});
   });
   await audit(db, actor, campaignId, "roth_grant_campaign_approved");
-  return {campaignId, status: "approved"};
+  return {campaignId, status: "approved", approvedBy: actor.uid};
 });
 
 exports.executeRothGrantCampaign = functions.runWith({enforceAppCheck: true, timeoutSeconds: 540}).https.onCall(async (data, context) => {
@@ -277,6 +334,13 @@ exports.executeRothGrantCampaign = functions.runWith({enforceAppCheck: true, tim
   if (!first.exists || !["approved", "executing", "partially_failed"].includes(first.data().status)) throw new functions.https.HttpsError("failed-precondition", "Campaign is not approved for execution.");
   const campaign = first.data();
   const definition = await loadDefinition(campaign);
+  const currentDefinitionHash = definitionHash(definition);
+  if (!campaign.approvedBy || campaign.approvedBy === campaign.createdBy ||
+      campaign.approvedBy === campaign.dryRunBy ||
+      campaign.approvedDefinitionHash !== currentDefinitionHash ||
+      campaign.definitionHash !== currentDefinitionHash) {
+    throw new functions.https.HttpsError("failed-precondition", "Campaign approval is missing, not independent, or no longer matches the dry-run definition.");
+  }
   await ref.update({status: "executing", executedBy: actor.uid, executedAt: campaign.executedAt || FieldValue.serverTimestamp()});
   const statuses = data.retryFailed === true ? ["pending", "processing", "failed"] : ["pending", "processing"];
   const pending = await ref.collection("recipients").where("grantStatus", "in", statuses).limit(100).get();

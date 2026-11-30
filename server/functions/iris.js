@@ -43,12 +43,14 @@ const adjudicateIris = functions.https.onCall(async (data, context) => {
   const actor = await requireIrisAdmin(context);
   const adminUid = actor.uid;
   const {requestId, decision, finalCategory, finalWeightBand, finalHandlingFlags, reason, referralType, serviceabilityStatus} = data;
-  if (!requestId || !IRIS_ADJUDICATION_DECISIONS.has(decision) || !reason) {
+  const cleanRequestId = `${requestId || ""}`.trim();
+  const cleanReason = `${reason || ""}`.trim();
+  if (!cleanRequestId || !IRIS_ADJUDICATION_DECISIONS.has(decision) || !cleanReason || cleanReason.length > 500) {
     throw new functions.https.HttpsError("invalid-argument",
-        "requestId, a supported decision, and reason are required.");
+        "requestId, a supported decision, and a reason of 1-500 characters are required.");
   }
   const db = getFirestore();
-  const snapshot = await db.collection("deliveryRequests").where("requestId", "==", requestId).limit(1).get();
+  const snapshot = await db.collection("deliveryRequests").where("requestId", "==", cleanRequestId).limit(1).get();
   if (snapshot.empty) {
     throw new functions.https.HttpsError("not-found", "Delivery request not found.");
   }
@@ -61,51 +63,78 @@ const adjudicateIris = functions.https.onCall(async (data, context) => {
     finalCategory: finalCategory || null,
     finalWeightBand: finalWeightBand || null,
     finalHandlingFlags: finalHandlingFlags || [],
-    reason,
+    reason: cleanReason,
     referralType: referralType || null,
     createdAt: FieldValue.serverTimestamp(),
   };
-  const update = {
-    updatedAt: FieldValue.serverTimestamp(),
-  };
-  if (decision === "unsupported" || decision === "prohibited" || decision === "referral_required") {
-    update.status = decision;
-    update.matchingStatus = "blocked";
-  }
-  await doc.ref.set(update, {merge: true});
-  await db.collection("irisPrivate").doc(requestId).set({
-    requestId,
-    "verification.adjudication": adjudication,
-    ...(serviceabilityStatus ? {serviceabilityOverride: {
-      status: serviceabilityStatus,
-      reasonCodes: ["admin_override"],
-    }} : {}),
-    updatedAt: FieldValue.serverTimestamp(),
-  }, {merge: true});
-  await db.collection("adminAuditLogs").add({
-    adminUserId: adminUid,
-    actorUid: adminUid,
-    actionType: "iris_adjudication",
-    recordType: "deliveryRequests",
-    recordId: requestId,
-    newValue: {decision, finalCategory, finalWeightBand, finalHandlingFlags, referralType, serviceabilityStatus},
-    reason,
-    createdAt: FieldValue.serverTimestamp(),
-  });
-  if (referralType) {
-    await db.collection("irisReferrals").doc(requestId).set({
-      requestId,
-      referralType,
-      status: "open",
-      reason,
-      source: "admin_adjudication",
-      createdBy: adminUid,
-      updatedBy: adminUid,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+  const privateRef = db.collection("irisPrivate").doc(cleanRequestId);
+  const referralRef = db.collection("irisReferrals").doc(cleanRequestId);
+  const auditRef = db.collection("adminAuditLogs").doc();
+  await db.runTransaction(async (transaction) => {
+    const [deliverySnapshot, referralSnapshot] = await transaction.getAll(doc.ref, referralRef);
+    if (!deliverySnapshot.exists) {
+      throw new functions.https.HttpsError("not-found", "Delivery request no longer exists.");
+    }
+    const now = FieldValue.serverTimestamp();
+    const deliveryUpdate = {
+      irisReviewStatus: decision,
+      irisReviewedBy: adminUid,
+      irisReviewedAt: now,
+      irisReviewReason: cleanReason,
+      updatedAt: now,
+    };
+    if (decision === "unsupported" || decision === "prohibited" || decision === "referral_required") {
+      deliveryUpdate.status = decision;
+      deliveryUpdate.matchingStatus = "blocked";
+    }
+    transaction.set(doc.ref, deliveryUpdate, {merge: true});
+    transaction.set(privateRef, {
+      requestId: cleanRequestId,
+      "verification.adjudication": adjudication,
+      ...(serviceabilityStatus ? {serviceabilityOverride: {
+        status: serviceabilityStatus,
+        reasonCodes: ["admin_override"],
+      }} : {}),
+      updatedAt: now,
     }, {merge: true});
-  }
-  return {ok: true, requestId, adjudication};
+    if (decision === "referral_required") {
+      transaction.set(referralRef, {
+        requestId: cleanRequestId,
+        referralType: referralType || "specialist",
+        status: "open",
+        decision,
+        reason: cleanReason,
+        source: "admin_adjudication",
+        createdBy: referralSnapshot.exists ? referralSnapshot.data().createdBy || adminUid : adminUid,
+        updatedBy: adminUid,
+        createdAt: referralSnapshot.exists ? referralSnapshot.data().createdAt || now : now,
+        updatedAt: now,
+        resolvedAt: FieldValue.delete(),
+        resolvedBy: FieldValue.delete(),
+      }, {merge: true});
+    } else if (referralSnapshot.exists) {
+      transaction.set(referralRef, {
+        status: "resolved",
+        decision,
+        reason: cleanReason,
+        updatedBy: adminUid,
+        updatedAt: now,
+        resolvedBy: adminUid,
+        resolvedAt: now,
+      }, {merge: true});
+    }
+    transaction.create(auditRef, {
+      adminUserId: adminUid,
+      actorUid: adminUid,
+      actionType: "iris_adjudication",
+      recordType: "deliveryRequests",
+      recordId: cleanRequestId,
+      newValue: {decision, finalCategory, finalWeightBand, finalHandlingFlags, referralType, serviceabilityStatus},
+      reason: cleanReason,
+      createdAt: now,
+    });
+  });
+  return {ok: true, requestId: cleanRequestId, adjudication};
 });
 
 async function writeLearningSnapshotForRequest(requestId, completedAt) {
