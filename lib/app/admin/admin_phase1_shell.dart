@@ -871,31 +871,30 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
     }
     final itemId = _idFor(item);
     if (itemId.isEmpty) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Remove IRIS reference image?'),
-        content: Text(
-          'This permanently deletes the stored reference image for $itemId. The image cannot be restored from Admin.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep image'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Permanently remove'),
-          ),
-        ],
-      ),
+    final reason = await _promptAdminReason(
+      'Remove IRIS reference image',
+      'Record why the reference image for $itemId must be removed. The image will be hidden immediately; storage cleanup is audited and retryable.',
     );
-    if (confirmed != true || !mounted) return;
+    if (reason == null || !mounted) return;
+    final confirmed = await _confirmAdminAction(
+      'Permanently remove IRIS image?',
+      'Remove the stored reference image for $itemId? This cannot be undone from Admin.\n\nReason: $reason',
+    );
+    if (!confirmed || !mounted) return;
     try {
-      await _functions.httpsCallable('deleteIrisReferenceImage').call({
+      final result = await _functions.httpsCallable('deleteIrisReferenceImage').call({
         'itemId': itemId,
+        'reason': reason,
+        if ('${item['generation'] ?? ''}'.trim().isNotEmpty)
+          'expectedGeneration': '${item['generation']}'.trim(),
+        if ('${item['storagePath'] ?? item['referenceImageStoragePath'] ?? ''}'.trim().isNotEmpty)
+          'expectedStoragePath':
+              '${item['storagePath'] ?? item['referenceImageStoragePath']}'.trim(),
       });
-      setState(() => _message = 'Reference image removed for $itemId.');
+      final data = Map<String, dynamic>.from(result.data as Map? ?? const {});
+      setState(() => _message = data['success'] == true
+          ? 'Reference image removed for $itemId.'
+          : 'Reference image removal could not be confirmed for $itemId.');
       await _loadAdminData();
     } on FirebaseFunctionsException catch (error) {
       setState(
@@ -1540,8 +1539,8 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
         .toList(growable: false);
     if (selected.isEmpty) return;
     final confirmed = await _confirmAdminAction(
-      'Bulk Campaign Matching',
-      'Apply $action to ${selected.length} campaign participant records?',
+      'Campaign participant action',
+      'Apply $action to these ${selected.length} eligible loaded participant records? The action is limited to the first 25 eligible records in this page.',
     );
     if (!confirmed) return;
     try {
@@ -6557,10 +6556,7 @@ class _IrisOperationsModule extends StatelessWidget {
           title: 'IRIS Referrals Queue',
           subtitle:
               'Referral required, unsupported and prohibited parcel reviews awaiting Admin resolution.',
-          records: [
-            ...referrals.where((record) => '${record['status']}'.toLowerCase() == 'open'),
-            ...irisRecords.where(_isIrisReferralRecord),
-          ],
+          records: _openIrisReferralRecords(referrals, irisRecords),
           query: query,
           fields: const [
             'id',
@@ -11941,6 +11937,10 @@ class _GiftsOperationsModuleState extends State<_GiftsOperationsModule> {
     List<Map<String, dynamic>> participants,
     List<Map<String, dynamic>> matches,
   ) {
+    final actionCount = participants
+        .where((participant) => '${participant['matchStatus'] ?? 'unmatched'}' != 'matched')
+        .take(25)
+        .length;
     return Column(
       children: [
         _GiftWorkspaceHeader(
@@ -11972,6 +11972,7 @@ class _GiftsOperationsModuleState extends State<_GiftsOperationsModule> {
         const SizedBox(height: 18),
         _GiftActionBar(
           canManage: widget.canManageIssues,
+          reviewCount: actionCount,
           onBulkApprove: () => unawaited(
             widget.onBulkGiftCampaignAction(participants, 'approved'),
           ),
@@ -12041,6 +12042,7 @@ class _GiftsOperationsModuleState extends State<_GiftsOperationsModule> {
         const SizedBox(height: 18),
         _GiftActionBar(
           canManage: widget.canManageIssues,
+          reviewCount: 0,
           onBulkApprove: () =>
               unawaited(widget.onBulkGiftCampaignAction(const [], 'approved')),
           onBulkReject: () =>
@@ -13350,6 +13352,7 @@ class _GiftPersonAvatar extends StatelessWidget {
 class _GiftActionBar extends StatelessWidget {
   const _GiftActionBar({
     required this.canManage,
+    required this.reviewCount,
     required this.onBulkApprove,
     required this.onBulkReject,
     required this.onAssign,
@@ -13362,6 +13365,7 @@ class _GiftActionBar extends StatelessWidget {
   });
 
   final bool canManage;
+  final int reviewCount;
   final VoidCallback onBulkApprove;
   final VoidCallback onBulkReject;
   final VoidCallback onAssign;
@@ -13406,22 +13410,22 @@ class _GiftActionBar extends StatelessWidget {
               label: 'Review',
               children: [
                 _GiftCommandButton(
-                  label: 'Approve',
+                  label: 'Approve all $reviewCount loaded',
                   icon: Icons.check_circle_rounded,
                   tone: _GiftCommandTone.primary,
-                  onPressed: canManage ? onBulkApprove : null,
+                  onPressed: canManage && reviewCount > 0 ? onBulkApprove : null,
                 ),
                 _GiftCommandButton(
-                  label: 'Reject',
+                  label: 'Reject all $reviewCount loaded',
                   icon: Icons.block_rounded,
                   tone: _GiftCommandTone.danger,
-                  onPressed: canManage ? onBulkReject : null,
+                  onPressed: canManage && reviewCount > 0 ? onBulkReject : null,
                 ),
                 _GiftCommandButton(
-                  label: 'Assign',
+                  label: 'Assign all $reviewCount loaded',
                   icon: Icons.assignment_ind_rounded,
                   tone: _GiftCommandTone.primary,
-                  onPressed: canManage ? onAssign : null,
+                  onPressed: canManage && reviewCount > 0 ? onAssign : null,
                 ),
               ],
             ),
@@ -13429,9 +13433,9 @@ class _GiftActionBar extends StatelessWidget {
             label: 'Utility',
             children: [
               _GiftCommandButton(
-                label: 'Export',
+                label: 'Export all $reviewCount loaded',
                 icon: Icons.download_rounded,
-                onPressed: canManage ? onExport : null,
+                onPressed: canManage && reviewCount > 0 ? onExport : null,
               ),
               _GiftCommandButton(
                 label: 'Filter',
@@ -16275,6 +16279,10 @@ class _GiftCampaignMatchesModule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final actionCount = participants
+        .where((participant) => '${participant['matchStatus'] ?? 'unmatched'}' != 'matched')
+        .take(25)
+        .length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -16292,25 +16300,25 @@ class _GiftCampaignMatchesModule extends StatelessWidget {
               runSpacing: 10,
               children: [
                 _MiniAction(
-                  label: 'Bulk approve',
+                  label: 'Approve all $actionCount loaded',
                   onPressed: () => unawaited(
                     onBulkGiftCampaignAction(participants, 'approved'),
                   ),
                 ),
                 _MiniAction(
-                  label: 'Bulk reject',
+                  label: 'Reject all $actionCount loaded',
                   onPressed: () => unawaited(
                     onBulkGiftCampaignAction(participants, 'rejected'),
                   ),
                 ),
                 _MiniAction(
-                  label: 'Bulk assign later',
+                  label: 'Assign all $actionCount loaded',
                   onPressed: () => unawaited(
                     onBulkGiftCampaignAction(participants, 'assign_later'),
                   ),
                 ),
                 _MiniAction(
-                  label: 'Export selected',
+                  label: 'Export all $actionCount loaded',
                   onPressed: () => unawaited(
                     onBulkGiftCampaignAction(participants, 'exported'),
                   ),
@@ -21476,6 +21484,43 @@ bool _isIrisReferralRecord(Map<String, dynamic> record) {
       text.contains('prohibited');
 }
 
+bool _isIrisReferralOpen(Map<String, dynamic> record) {
+  if (!_isIrisReferralRecord(record)) return false;
+  final review = '${record['irisReviewStatus'] ?? ''}'.trim().toLowerCase();
+  if (const {'allowed', 'unsupported', 'prohibited'}.contains(review)) {
+    return false;
+  }
+  if (review == 'referral_required') return true;
+  if (record['irisReviewClosed'] == true) return false;
+  if (record['irisReviewedAt'] != null &&
+      '${record['irisReviewReason'] ?? ''}'.trim().isNotEmpty) {
+    return false;
+  }
+  final status = '${record['referralStatus'] ?? record['status'] ?? ''}'
+      .trim()
+      .toLowerCase();
+  return !const {'resolved', 'closed', 'complete', 'completed', 'cancelled'}
+          .contains(status) &&
+      _isIrisReferralRecord(record);
+}
+
+List<Map<String, dynamic>> _openIrisReferralRecords(
+  List<Map<String, dynamic>> referrals,
+  List<Map<String, dynamic>> deliveries,
+) {
+  final open = <String, Map<String, dynamic>>{};
+  for (final record in referrals) {
+    if ('${record['status'] ?? ''}'.trim().toLowerCase() != 'open') continue;
+    final id = '${record['requestId'] ?? record['id'] ?? ''}'.trim();
+    if (id.isNotEmpty) open[id] = record;
+  }
+  for (final record in deliveries.where(_isIrisReferralOpen)) {
+    final id = '${record['requestId'] ?? record['id'] ?? record['deliveryId'] ?? ''}'.trim();
+    if (id.isNotEmpty) open.putIfAbsent(id, () => record);
+  }
+  return open.values.toList(growable: false);
+}
+
 String _irisDecisionLabel(Map<String, dynamic> record) {
   final values = [
     record['irisStatus'],
@@ -21537,6 +21582,11 @@ bool _isIrisPending(Map<String, dynamic> record) {
   final state =
       '${record['irisReviewStatus'] ?? record['reviewType'] ?? 'pending'}'
           .toLowerCase();
+  if (state == 'referral_required') return true;
+  if ({'allowed', 'unsupported', 'prohibited', 'approved', 'rejected', 'closed'}
+      .contains(state)) {
+    return false;
+  }
   return state.contains('pending') ||
       state.contains('review') ||
       state.contains('disputed');
