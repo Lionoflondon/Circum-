@@ -52,7 +52,8 @@ test("finance admins can page through Roth grant timestamps without skips or dup
   const ids = [];
   const pageSizes = [];
   let cursor = null;
-  while (true) {
+  let hasMore = true;
+  while (hasMore) {
     const firstPage = query(
         collection(db, "rothAdminGrants"),
         orderBy("createdAt", "desc"),
@@ -62,7 +63,8 @@ test("finance admins can page through Roth grant timestamps without skips or dup
     const page = await assertSucceeds(getDocs(pageQuery));
     pageSizes.push(page.size);
     ids.push(...page.docs.map((entry) => entry.id));
-    if (page.size < 25) break;
+    hasMore = page.size === 25;
+    if (!hasMore) continue;
     cursor = page.docs[page.docs.length - 1];
   }
 
