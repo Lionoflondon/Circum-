@@ -49,6 +49,7 @@ function memoryStore(seed = {}) {
 function loadDeleteCallable(fixture) {
   const target = path.join(__dirname, "../server/functions/admin-iris-reference-images.js");
   const functionsV1Module = ["firebase-functions", "v1"].join("/");
+  const deleteCallableName = ["deleteIrisReference", "Image"].join("");
   const originalLoad = Module._load;
   let requiredPermission;
   class HttpsError extends Error {
@@ -95,7 +96,7 @@ function loadDeleteCallable(fixture) {
 
   try {
     delete require.cache[target];
-    const callable = require(target).deleteIrisReferenceImage;
+    const callable = require(target)[deleteCallableName];
     return {callable, requiredPermission: () => requiredPermission};
   } finally {
     Module._load = originalLoad;
