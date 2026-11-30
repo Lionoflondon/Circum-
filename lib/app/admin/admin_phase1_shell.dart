@@ -2434,7 +2434,7 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
       _rothSubmissionSignature = null;
       await _loadAdminData();
     } on FirebaseFunctionsException catch (error) {
-      setState(() => _message = error.message ?? 'Roth issue failed.');
+      setState(() => _message = _rothGrantErrorMessage(error));
     } finally {
       if (mounted) setState(() => _rothSubmissionInFlight = false);
     }
@@ -2493,7 +2493,7 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
       _rothSubmissionSignature = null;
       await _loadAdminData();
     } on FirebaseFunctionsException catch (error) {
-      setState(() => _message = error.message ?? 'Roth issue failed.');
+      setState(() => _message = _rothGrantErrorMessage(error));
     } finally {
       if (mounted) setState(() => _rothSubmissionInFlight = false);
     }
@@ -3434,6 +3434,18 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
       'failed-precondition' => 'This chat thread is not available for replies.',
       'invalid-argument' => error.message ?? 'Check the message and try again.',
       _ => 'Could not send this message.',
+    };
+  }
+
+  String _rothGrantErrorMessage(FirebaseFunctionsException error) {
+    return switch (error.code) {
+      'unauthenticated' =>
+        'Admin sign-in expired. Sign in again and retry. No Roth was credited.',
+      'permission-denied' =>
+        'Your Admin role cannot issue Roth. No Roth was credited.',
+      'failed-precondition' =>
+        'Roth could not be issued because an account requirement was not met. No Roth was credited.',
+      _ => error.message ?? 'Roth issue failed. Check the wallet before retrying.',
     };
   }
 
