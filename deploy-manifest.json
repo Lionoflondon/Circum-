@@ -194,6 +194,7 @@
         ".github/PULL_REQUEST_TEMPLATE/",
         ".github/workflows/architecture_review_gate.yml",
         ".github/workflows/ci.yml",
+        "scripts/admin-iris-reference-images.behavior.test.js",
         "server/functions/stripe-webhook-core.js",
         "server/functions/stripe-webhook-core.test.js",
         ".github/workflows/deploy_firestore_rules.yml",

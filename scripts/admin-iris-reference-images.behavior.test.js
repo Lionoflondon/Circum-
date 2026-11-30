@@ -47,7 +47,7 @@ function memoryStore(seed = {}) {
 }
 
 function loadDeleteCallable(fixture) {
-  const target = path.join(__dirname, "admin-iris-reference-images.js");
+  const target = path.join(__dirname, "../server/functions/admin-iris-reference-images.js");
   const originalLoad = Module._load;
   let requiredPermission;
   class HttpsError extends Error {

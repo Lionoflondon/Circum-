@@ -31,6 +31,7 @@ jobs:
       - run: node scripts/deploy_guard.js --target=backend --base HEAD
       - run: npm --prefix server/functions ci
       - run: npm --prefix server/functions test
+      - run: node --test scripts/admin-iris-reference-images.behavior.test.js
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CIRCUM_2797C }}
