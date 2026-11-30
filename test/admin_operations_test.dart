@@ -1140,7 +1140,8 @@ void main() {
       expect(source, contains('class RothGrantCampaignsModule'));
       expect(source, contains('return Column('));
       expect(source, isNot(contains('return ListView(')));
-      expect(source, contains('Independent approver:'));
+      expect(source, contains('Second approval:'));
+      expect(source, contains('Required before Roth can be issued'));
       expect(source, contains('_campaignApprovedBy == null'));
     });
 
