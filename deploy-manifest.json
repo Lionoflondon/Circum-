@@ -194,6 +194,7 @@
         ".github/PULL_REQUEST_TEMPLATE/",
         ".github/workflows/architecture_review_gate.yml",
         ".github/workflows/ci.yml",
+        "scripts/admin-iris-reference-images.behavior.test.js",
         "server/functions/stripe-webhook-core.js",
         "server/functions/stripe-webhook-core.test.js",
         ".github/workflows/deploy_firestore_rules.yml",
@@ -238,7 +239,9 @@
         "scripts/scoped_functions_deploy_list.test.js",
         "scripts/validate_functions_deploy_scope.js",
         "scripts/validate_web_artifacts.js",
-        "scripts/verify_sender_deployment_governance.js"
+        "scripts/verify_sender_deployment_governance.js",
+        "scripts/update_admin_access_service_image.js",
+        "scripts/update_admin_access_service_image.test.js"
       ],
       "forbiddenPrefixes": [
         "lib/website/",
