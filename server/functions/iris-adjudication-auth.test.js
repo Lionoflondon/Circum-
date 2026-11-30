@@ -12,7 +12,7 @@ test("adjudicateIris requires admin authorization before any privileged access",
   const guard = iris.indexOf("const actor = await requireIrisAdmin(context)", functionStart);
   const firestore = iris.indexOf("const db = getFirestore()", functionStart);
   const firstDeliveryRead = iris.indexOf("collection(\"deliveryRequests\")", functionStart);
-  const firstWrite = iris.indexOf("doc.ref.set", functionStart);
+  const firstWrite = iris.indexOf("transaction.set", functionStart);
   assert.ok(functionStart >= 0);
   assert.ok(guard > functionStart, "admin guard must be inside adjudicateIris");
   assert.ok(guard < firestore, "admin guard must execute before Firestore is opened");
@@ -33,14 +33,22 @@ test("adjudicateIris uses authenticated admin identity for all actor fields", ()
 
 test("adjudicateIris protected operations remain behind the guard", () => {
   for (const pattern of [
-    /update\.status = decision/,
-    /update\.matchingStatus = "blocked"/,
-    /collection\("irisPrivate"\)\.doc\(requestId\)\.set/,
-    /collection\("adminAuditLogs"\)\.add/,
-    /collection\("irisReferrals"\)\.doc\(requestId\)\.set/,
+    /deliveryUpdate\.status = decision/,
+    /deliveryUpdate\.matchingStatus = "blocked"/,
+    /irisReviewStatus: decision/,
+    /status: "resolved"/,
+    /status: "open"/,
+    /transaction\.create\(auditRef/,
   ]) {
     assert.match(iris, pattern);
   }
+});
+
+test("IRIS adjudication writes a bounded human rationale and resolution state", () => {
+  assert.match(iris, /cleanReason\.length > 500/);
+  assert.match(iris, /irisReviewReason: cleanReason/);
+  assert.match(iris, /reason: cleanReason/);
+  assert.match(iris, /decision === "referral_required"/);
 });
 
 test("analyseIris remains ordinary authenticated and is not admin-gated", () => {

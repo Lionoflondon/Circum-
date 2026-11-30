@@ -31,7 +31,9 @@ test("IRIS repository mutations are allowlisted, reasoned, and cannot fake bulk 
 
 test("access resolution reports missing roles without granting access or writing admin records", () => {
   assert.match(source, /async function resolveActor\(context, \{allowMissingRole = false, db = getFirestore\(\)\} = \{\}\)/);
-  assert.match(source, /if \(!roles\.size && !allowMissingRole\)/);
+  assert.match(source, /const \{resolveAdminActor\} = require\("\.\/admin-role-authority"\)/);
+  assert.match(source, /resolveAdminActor\(context, \{allowMissingRole, db\}\)/);
+  assert.doesNotMatch(source, /function activeRolesFromRecord/);
   assert.match(source, /resolveActor\(context, \{allowMissingRole: true, db\}\)/);
   assert.match(source, /if \(!actor\.roles\.length\) \{\s*return \{roles: \[\], permissions: \[\], accessGranted: false\};/);
   assert.match(source, /if \(!actor\.roles\.length\)[\s\S]*?return \{roles: \[\], permissions: \[\], accessGranted: false\};[\s\S]*?lastLoginAt/);
