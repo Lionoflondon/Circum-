@@ -49,4 +49,12 @@ test("delete is idempotent and preserves metadata audit state", () => {
   assert.match(source, /duplicate: true/);
   assert.match(source, /deleted: true/);
   assert.match(source, /ignoreNotFound: true/);
+  assert.match(source, /A removal reason of 1-500 characters is required/);
+  assert.match(source, /db\.runTransaction/);
+  assert.match(source, /deletionStatus: "pending"/);
+  assert.match(source, /status: "completed"/);
+  assert.match(source, /status: "failed"/);
+  assert.match(source, /reason: priorAudit\.exists \? priorAudit\.data\(\)\.reason \|\| reason : reason/);
+  assert.match(source, /expectedGeneration !== generation/);
+  assert.match(source, /expectedStoragePath !== storagePath/);
 });

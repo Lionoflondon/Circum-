@@ -123,30 +123,94 @@ exports.finalizeIrisReferenceImage = adminCallable(async (data, context) => {
 exports.deleteIrisReferenceImage = adminCallable(async (data, context) => {
   const {uid: adminId} = await requireIrisAdmin(context);
   const {itemId} = identifiers(data);
+  const reason = text(data && data.reason);
+  const expectedGeneration = text(data && data.expectedGeneration);
+  const expectedStoragePath = text(data && data.expectedStoragePath);
+  if (!reason || reason.length > 500) {
+    throw new functions.https.HttpsError("invalid-argument", "A removal reason of 1-500 characters is required.");
+  }
   const db = getFirestore();
   const reference = db.collection("irisReferenceImages").doc(itemId);
-  const snapshot = await reference.get();
-  if (!snapshot.exists || snapshot.data().deleted === true) {
+  const claim = await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    if (!snapshot.exists) return {missing: true};
+    const record = snapshot.data();
+    const generation = text(record.generation) || "legacy";
+    const stableAuditRef = db.collection("adminAuditLogs")
+        .doc(`iris_reference_delete_${itemId}_${generation}`);
+    const priorAudit = await transaction.get(stableAuditRef);
+    if (record.deleted === true && record.deletionStatus === "completed") {
+      return {duplicate: true};
+    }
+    if ((record.deletionReason && record.deletionReason !== reason) ||
+        (priorAudit.exists && priorAudit.data().reason && priorAudit.data().reason !== reason)) {
+      throw new functions.https.HttpsError("already-exists", "This removal request is already recorded with a different reason.");
+    }
+    const storagePath = text(record.storagePath || (priorAudit.exists && priorAudit.data().previousStoragePath));
+    if ((expectedGeneration && expectedGeneration !== generation) ||
+        (expectedStoragePath && expectedStoragePath !== storagePath)) {
+      throw new functions.https.HttpsError("failed-precondition", "The reference image changed after confirmation. Refresh the image record and review it again.");
+    }
+    if (!storagePath || !storagePath.startsWith(`irisReferenceImages/${itemId}/`)) {
+      throw new functions.https.HttpsError("failed-precondition", "The stored image path is missing or does not match this IRIS item.");
+    }
+    transaction.set(reference, {
+      deleted: true,
+      deletionStatus: "pending",
+      deletedBy: adminId,
+      deletionReason: reason,
+      deletedAt: record.deletedAt || FieldValue.serverTimestamp(),
+      updatedBy: adminId,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, {merge: true});
+    transaction.set(stableAuditRef, {
+      adminUserId: adminId,
+      actionType: "iris_reference_image_deleted",
+      recordType: "irisReferenceImages",
+      recordId: itemId,
+      previousStoragePath: storagePath,
+      generation,
+      reason: priorAudit.exists ? priorAudit.data().reason || reason : reason,
+      status: "pending",
+      createdAt: priorAudit.exists ? priorAudit.data().createdAt || FieldValue.serverTimestamp() : FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, {merge: true});
+    return {storagePath, generation, stableAuditRef};
+  });
+  if (claim.missing || claim.duplicate) {
     return {success: true, duplicate: true, itemId};
   }
-  const record = snapshot.data();
-  await getStorage().bucket().file(record.storagePath).delete({ignoreNotFound: true});
-  const batch = db.batch();
-  batch.set(reference, {
-    deleted: true,
-    deletedBy: adminId,
-    deletedAt: FieldValue.serverTimestamp(),
-    updatedBy: adminId,
-    updatedAt: FieldValue.serverTimestamp(),
-  }, {merge: true});
-  batch.set(db.collection("adminAuditLogs").doc(`iris_reference_delete_${itemId}_${text(record.generation) || "legacy"}`), {
-    adminUserId: adminId,
-    actionType: "iris_reference_image_deleted",
-    recordType: "irisReferenceImages",
-    recordId: itemId,
-    previousStoragePath: record.storagePath,
-    createdAt: FieldValue.serverTimestamp(),
-  });
-  await batch.commit();
-  return {success: true, duplicate: false, itemId};
+  try {
+    await getStorage().bucket().file(claim.storagePath).delete({ignoreNotFound: true});
+    await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(reference);
+      transaction.set(claim.stableAuditRef, {
+        status: "completed",
+        completedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, {merge: true});
+      if (current.exists && text(current.data().generation) === claim.generation &&
+          text(current.data().storagePath) === claim.storagePath) {
+        transaction.set(reference, {
+          deletionStatus: "completed",
+          deleted: true,
+          updatedAt: FieldValue.serverTimestamp(),
+        }, {merge: true});
+      }
+    });
+    return {success: true, duplicate: false, itemId};
+  } catch (error) {
+    await claim.stableAuditRef.set({
+      status: "failed",
+      failureRecordedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, {merge: true}).catch(() => null);
+    await reference.get().then((snapshot) => {
+      if (snapshot.exists && text(snapshot.data().generation) === claim.generation) {
+        return reference.set({deletionStatus: "failed", updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+      }
+      return null;
+    }).catch(() => null);
+    throw new functions.https.HttpsError("internal", "The image is hidden from IRIS, but storage removal needs a retry. The audit records the cleanup status.");
+  }
 });

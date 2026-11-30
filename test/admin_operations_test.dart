@@ -998,7 +998,7 @@ void main() {
       );
       expect(source, isNot(contains("collection('giftRequests').doc()")));
       expect(backend, contains('gift_campaign_match_approved'));
-      expect(source, contains('Export selected'));
+      expect(source, contains("label: 'Export all \$actionCount loaded'"));
 
       expect(source, contains('Future<void> _editGiftRequestWorkflow'));
       expect(source, contains('Gift Request Editor'));
@@ -1078,6 +1078,7 @@ void main() {
         expect(source, contains('unsupported'));
         expect(source, contains('prohibited'));
         expect(source, contains('_isIrisReferralRecord'));
+        expect(source, contains('_openIrisReferralRecords(referrals, irisRecords)'));
         expect(source, contains("httpsCallable('adjudicateIris')"));
         expect(source, contains('onAdjudicateIrisReferral(record'));
       },
@@ -1124,6 +1125,26 @@ void main() {
       expect(source, contains('class RothGrantCampaignsModule'));
       expect(source, contains('return Column('));
       expect(source, isNot(contains('return ListView(')));
+      expect(source, contains('Independent approver:'));
+      expect(source, contains('_campaignApprovedBy == null'));
+    });
+
+    test('IRIS reference image removal needs a reason and explicit confirmation', () {
+      final source = File('lib/app/admin/admin_phase1_shell.dart').readAsStringSync();
+      final start = source.indexOf('Future<void> _deleteIrisReferenceImage');
+      final end = source.indexOf('Future<void> _setSenderAccountStatus', start);
+      final deletion = source.substring(start, end);
+      expect(deletion, contains('_promptAdminReason('));
+      expect(deletion, contains('_confirmAdminAction('));
+      expect(deletion, contains("'reason': reason"));
+    });
+
+    test('IRIS referral queue excludes resolved legacy delivery referrals', () {
+      final source = File('lib/app/admin/admin_phase1_shell.dart').readAsStringSync();
+      expect(source, contains('_openIrisReferralRecords(referrals, irisRecords)'));
+      expect(source, contains('open.putIfAbsent(id, () => record)'));
+      expect(source, contains("if (review == 'referral_required') return true;"));
+      expect(source, contains("'resolved', 'closed', 'complete', 'completed', 'cancelled'"));
     });
 
     test('Admin data bundle starts empty before live loaders resolve', () {

@@ -4,11 +4,10 @@ const functions = require("firebase-functions/v1");
 const {getFirestore, FieldValue, FieldPath, Timestamp} = require("firebase-admin/firestore");
 const {
   normalizeRole,
-  tokenRoles: canonicalTokenRoles,
-  permissionsForRoles,
   hasPermission,
   adminCallable,
 } = require("./admin-permissions");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const ADMIN_DATASETS = Object.freeze({
   deliveryRequests: "deliveries.read", users: "users.read",
@@ -58,46 +57,11 @@ function requireReason(data = {}, actionLabel = "Admin action") {
   return reason;
 }
 
-function tokenRoles(token = {}) {
-  return new Set(canonicalTokenRoles(token));
-}
-
-function activeRolesFromRecord(record = {}) {
-  if (!record || lower(record.status || "active") === "inactive") return [];
-  const roles = [
-    record.role,
-    record.adminRole,
-    ...(Array.isArray(record.roles) ? record.roles : []),
-  ].map(normalizeRole).filter(Boolean);
-  return roles.length ? roles : [];
-}
-
 async function resolveActor(context, {allowMissingRole = false, db = getFirestore()} = {}) {
-  if (!context || !context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
-  }
-  const uid = context.auth.uid;
-  const email = lower(context.auth.token && context.auth.token.email);
-  const uidDoc = await db.collection("adminUsers").doc(uid).get();
-  const emailDoc = email ? await db.collection("adminUsers").doc(email).get() : null;
-  const docRecords = [
-    uidDoc.exists ? uidDoc.data() : null,
-    emailDoc && emailDoc.exists ? emailDoc.data() : null,
-  ].filter(Boolean);
-  const roles = new Set([
-    ...tokenRoles(context.auth.token || {}),
-    ...docRecords.flatMap(activeRolesFromRecord),
-  ]);
-  if (!roles.size && !allowMissingRole) {
-    throw new functions.https.HttpsError("permission-denied", "Administrator access is required.");
-  }
+  const actor = await resolveAdminActor(context, {allowMissingRole, db});
   return {
-    uid,
-    email,
-    roles: [...roles],
-    permissions: permissionsForRoles([...roles]),
-    canManageAdmins: hasPermission([...roles], "*"),
-    label: email || uid,
+    ...actor,
+    canManageAdmins: hasPermission(actor.roles, "*"),
   };
 }
 
