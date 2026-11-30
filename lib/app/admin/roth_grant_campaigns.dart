@@ -325,7 +325,8 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('Roth Grant Campaigns',
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
