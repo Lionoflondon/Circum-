@@ -11,9 +11,9 @@ void main() {
       final adminShell =
           File('lib/app/admin/admin_phase1_shell.dart').readAsStringSync();
 
-      expect(adminShell, contains("_page('riderApplications')"));
-      expect(adminShell, contains("_page('riderDocuments')"));
-      expect(adminShell, contains("_page('riderOnboardingEvents')"));
+      expect(adminShell, contains("'riderApplications'"));
+      expect(adminShell, contains("'riderDocuments'"));
+      expect(adminShell, contains("'riderOnboardingEvents'"));
       expect(adminShell, contains('riderApplications'));
       expect(adminShell, contains('riderOnboardingEvents'));
       expect(adminShell, contains('Rider application review'));
@@ -737,11 +737,11 @@ void main() {
           contains("httpsCallable('resetRiderTestStripeAccount')"),
         );
         expect(source, contains("AdminProductionPaymentApi.call('adminRecordRiderEvent'"));
-        expect(source, contains("_page('recurringPickupSchedules')"));
-        expect(source, contains("_page('healthPlusCustodyArchive')"));
-        expect(source, contains("_page('giftRequests')"));
-        expect(source, contains("_page('giftBrands')"));
-        expect(source, contains("_page('giftCampaignParticipants')"));
+        expect(source, contains("'recurringPickupSchedules'"));
+        expect(source, contains("'healthPlusCustodyArchive'"));
+        expect(source, contains("'giftRequests'"));
+        expect(source, contains("'giftBrands'"));
+        expect(source, contains("'giftCampaignParticipants'"));
         expect(source, contains("httpsCallable('retryGiftStoryAutomation')"));
         expect(source, contains("httpsCallable('manageGiftStoryAccess')"));
       },
@@ -1057,8 +1057,8 @@ void main() {
       expect(source, contains('Recognition Audit Trail'));
       expect(source, contains("'grantRecognition'"));
       expect(source, contains("'revokeRecognition'"));
-      expect(source, contains("_page('recognitionAwards')"));
-      expect(source, contains("_page('recognitionAuditLogs')"));
+      expect(source, contains("'recognitionAwards'"));
+      expect(source, contains("'recognitionAuditLogs'"));
       expect(
         source,
         contains(r"actionType: 'recognition_${action}_requested'"),
@@ -1104,6 +1104,18 @@ void main() {
       expect(source, contains('Your Admin role cannot issue Roth. No Roth was credited.'));
     });
 
+    test('Roth campaigns expose paginated individual grant history and stable retries', () {
+      final source = File(
+        'lib/app/admin/roth_grant_campaigns.dart',
+      ).readAsStringSync();
+
+      expect(source, contains("collection('rothAdminGrants')"));
+      expect(source, contains('startAfterDocument(cursor)'));
+      expect(source, contains('Load more grants'));
+      expect(source, contains('_individualGrantIdsBySignature.putIfAbsent'));
+      expect(source, contains('same request ID will be reused'));
+    });
+
     test('Admin data bundle starts empty before live loaders resolve', () {
       final data = AdminDataBundle.empty();
 
@@ -1122,6 +1134,17 @@ void main() {
       expect(data.driverPerformanceMetrics, isEmpty);
     });
 
+    test('Admin repository loads only the selected module and follows server cursors', () {
+      final source = File('lib/app/admin/admin_phase1_shell.dart').readAsStringSync();
+      expect(source, contains('_collectionsFor(module'));
+      expect(source, contains('permissions: AdminPermission.values.where(_can).toSet()'));
+      expect(source, contains('_hasDatasetPermission(collection, permissions)'));
+      expect(source, contains('pageCollections = loadMore'));
+      expect(source, contains("'Load more records'"));
+      expect(source, contains("if (collection == 'irisReferrals') 'status': 'open'"));
+      expect(source, isNot(contains('Future.wait([\n      _page(')));
+    });
+
     test(
       'restores historical operational depth for Business Rider and Health+',
       () {
@@ -1132,7 +1155,7 @@ void main() {
           'lib/app/admin/admin_operations.dart',
         ).readAsStringSync();
 
-        expect(source, contains("_page('healthPlusProfiles')"));
+        expect(source, contains("'healthPlusProfiles'"));
         expect(source, contains('Health+ Profile Workspace'));
         expect(source, contains('Future<void> _updateHealthPlusProfile'));
         expect(source, contains('medical profile viewer'));
@@ -1173,7 +1196,7 @@ void main() {
 
       expect(source, contains("httpsCallable('resolveStaleDeliveryLock')"));
       expect(source, contains("httpsCallable('sendCircumAnnouncement')"));
-      expect(source, contains("_page('messageReports')"));
+      expect(source, contains("'messageReports'"));
       expect(source, contains("httpsCallable('getIrisReferenceImage')"));
       expect(source, contains("httpsCallable('finalizeIrisReferenceImage')"));
       expect(source, contains("httpsCallable('deleteIrisReferenceImage')"));
@@ -1190,10 +1213,10 @@ void main() {
           'lib/app/admin/admin_phase1_shell.dart',
         ).readAsStringSync();
 
-        expect(source, contains("_page('irisLearningCases')"));
+        expect(source, contains("'irisLearningCases'"));
         expect(
           source,
-          contains("_page('iris_learning_review_candidates')"),
+          contains("'iris_learning_review_candidates'"),
         );
         expect(source, contains("'iris_learning_review_candidates'"));
       },
@@ -1206,6 +1229,11 @@ void main() {
 
       expect(source, isNot(contains('onPressed: () {}')));
       expect(source, isNot(contains('onPressed: () => null')));
+      expect(source, isNot(contains("label: 'Bulk edit'")));
+      expect(source, isNot(contains("label: 'Bulk merge'")));
+      expect(source, isNot(contains("label: 'Bulk deactivate'")));
+      expect(source, contains('Permanently remove'));
+      expect(source, contains('final reason = await _promptAdminReason('));
     });
 
     test('restores Vanguard enhanced custody Admin review path', () {
@@ -1237,8 +1265,8 @@ void main() {
         source,
         contains("httpsCallable('updateSupportConversationStatus')"),
       );
-      expect(source, contains("_page('adminNotes')"));
-      expect(source, contains("_page('senderTrustEvents')"));
+      expect(source, contains("'adminNotes'"));
+      expect(source, contains("'senderTrustEvents'"));
       expect(source, contains("httpsCallable('adminUpdateSenderTrust')"));
       expect(source, contains(".collection('messages')"));
       expect(source, contains('Message Rider'));
@@ -1271,7 +1299,7 @@ void main() {
         'lib/app/admin/admin_phase1_shell.dart',
       ).readAsStringSync();
 
-      expect(source, contains("_page('notifications')"));
+      expect(source, contains("'notifications'"));
       expect(source, contains("httpsCallable('retryNotificationDelivery')"));
       expect(source, contains('Notification Operations'));
       expect(source, contains('pushDeliveryStatus'));

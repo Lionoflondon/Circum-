@@ -92,6 +92,9 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
   Future<void>? _restoreFuture;
   String? _restoreUid;
   int _restoreGeneration = 0;
+  int _moduleLoadGeneration = 0;
+  AdminRepository? _adminRepository;
+  bool _hasMoreAdminData = false;
 
   @override
   void initState() {
@@ -145,6 +148,7 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
       setState(() {
         _user = null;
         _roles = const [];
+        _adminRepository = null;
         _data = AdminDataBundle.empty();
         _metrics = AdminMetricSnapshot.empty();
         _loading = false;
@@ -230,23 +234,30 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
     await _auth.signOut();
     setState(() {
       _module = AdminModule.dashboard;
+      _adminRepository = null;
+      _hasMoreAdminData = false;
       _message = 'Signed out of Admin.';
     });
   }
 
   Future<void> _loadAdminData() async {
-    if (_loadingData) return;
+    return _loadModuleData(_module, force: true);
+  }
+
+  Future<void> _loadModuleData(AdminModule module, {bool force = false}) async {
+    final generation = ++_moduleLoadGeneration;
     setState(() => _loadingData = true);
     try {
-      final repository = AdminRepository();
+      final repository = _adminRepository ??= AdminRepository();
       final data = await repository.load(
-        canManageAdmins: _can(AdminPermission.manageAdmins),
-        canViewFinance: _can(AdminPermission.viewFinance),
-        canViewSupport: _can(AdminPermission.viewSupport),
-        canViewHealthPlus: _can(AdminPermission.viewHealthPlus),
+        module: module,
+        permissions: AdminPermission.values.where(_can).toSet(),
+        loadMore: !force && _hasMoreAdminData && module == _module,
       );
+      if (!mounted || generation != _moduleLoadGeneration || module != _module) return;
       setState(() {
-        _data = data;
+        _data = !force && _hasMoreAdminData ? _data.mergedWith(data) : data;
+        _hasMoreAdminData = repository.hasMoreFor(module);
         _metrics = AdminMetricSnapshot.fromData(
           deliveries: data.deliveries,
           senders: data.users,
@@ -263,14 +274,27 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
             'Your Admin role cannot view ${repository.denied.join(', ')}.',
         ];
         _message = notices.isEmpty
-            ? 'Admin data refreshed. Counts show this page; global totals are server-authoritative.'
+            ? 'Admin data refreshed for ${module.label}.'
             : notices.join(' ');
       });
     } catch (_) {
-      setState(() => _message = 'Could not load Admin data.');
+      if (mounted && generation == _moduleLoadGeneration) {
+        setState(() => _message = 'Could not load Admin data.');
+      }
     } finally {
-      if (mounted) setState(() => _loadingData = false);
+      if (mounted && generation == _moduleLoadGeneration) {
+        setState(() => _loadingData = false);
+      }
     }
+  }
+
+  void _selectModule(AdminModule module) {
+    setState(() {
+      _module = module;
+      _message = null;
+      _hasMoreAdminData = false;
+    });
+    unawaited(_loadModuleData(module, force: true));
   }
 
   Future<void> _writeAudit(AdminAuditEntry entry) async {
@@ -714,13 +738,22 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
     }
     final id = _idFor(delivery);
     if (id.isEmpty) return;
-    await _functions.httpsCallable('adminUpdateIrisReview').call({
-      'deliveryId': id,
-      'status': status,
-      'reason': 'Updated from Circum Admin Parcel Intelligence',
-    });
-    setState(() => _message = 'IRIS review for $id marked $status.');
-    await _loadAdminData();
+    final reason = await _promptAdminReason(
+      'Update IRIS review',
+      'Explain why delivery $id should be marked $status.',
+    );
+    if (reason == null) return;
+    try {
+      await _functions.httpsCallable('adminUpdateIrisReview').call({
+        'deliveryId': id,
+        'status': status,
+        'reason': reason,
+      });
+      setState(() => _message = 'IRIS review for $id marked $status.');
+      await _loadAdminData();
+    } on FirebaseFunctionsException catch (error) {
+      setState(() => _message = error.message ?? 'IRIS review update failed.');
+    }
   }
 
   Future<void> _adjudicateIrisReferral(
@@ -838,23 +871,30 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
     }
     final itemId = _idFor(item);
     if (itemId.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove IRIS reference image?'),
+        content: Text(
+          'This permanently deletes the stored reference image for $itemId. The image cannot be restored from Admin.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep image'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Permanently remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     try {
       await _functions.httpsCallable('deleteIrisReferenceImage').call({
         'itemId': itemId,
       });
-      await _writeAudit(
-        AdminAuditEntry(
-          adminUserId: _user?.uid ?? 'unknown-admin',
-          actionType: 'iris_reference_image_deleted',
-          recordType: '${item['_collection'] ?? 'irisReferenceImages'}',
-          recordId: itemId,
-          oldValue: {
-            'previewUrl': item['previewUrl'],
-            'referenceImageUrl': item['referenceImageUrl'],
-          },
-          reason: 'Historical IRIS reference image removal restored',
-        ),
-      );
       setState(() => _message = 'Reference image removed for $itemId.');
       await _loadAdminData();
     } on FirebaseFunctionsException catch (error) {
@@ -2053,6 +2093,11 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
         duplicate: action == 'duplicate_review',
       );
       if (patch == null) return;
+      final reason = await _promptAdminReason(
+        action == 'duplicate_review' ? 'Duplicate IRIS item' : 'Edit IRIS item',
+        'Explain why this canonical item should be ${action == 'duplicate_review' ? 'duplicated for review' : 'changed'}.',
+      );
+      if (reason == null) return;
       final targetId = action == 'duplicate_review'
           ? _slugId(
               '${patch['canonicalName'] ?? patch['objectName'] ?? id}-copy',
@@ -2064,7 +2109,7 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
           'collection': collection,
           'action': action,
           'patch': patch,
-          'reason': 'IRIS canonical editor confirmed from Admin',
+          'reason': reason,
         });
         setState(() => _message = 'IRIS repository record $targetId saved.');
         await _loadAdminData();
@@ -2075,12 +2120,17 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
       }
       return;
     }
+    final reason = await _promptAdminReason(
+      action == 'activated' ? 'Activate IRIS item' : 'Deactivate IRIS item',
+      'Explain why this item should be ${action == 'activated' ? 'active' : 'deactivated'}.',
+    );
+    if (reason == null) return;
     try {
       await _functions.httpsCallable('adminUpdateIrisRepositoryRecord').call({
         'recordId': id,
         'collection': collection,
         'action': action,
-        'reason': 'IRIS repository governance action confirmed from Admin',
+        'reason': reason,
       });
       setState(() => _message = 'IRIS repository record $id marked $action.');
       await _loadAdminData();
@@ -3473,7 +3523,7 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
               _AdminSidebar(
                 selected: _module,
                 roles: _roles,
-                onSelect: (module) => setState(() => _module = module),
+                onSelect: _selectModule,
                 onSignOut: _signOut,
               ),
             Expanded(
@@ -3488,7 +3538,7 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
                     mobile: mobile,
                     onRefresh: _loadAdminData,
                     onSearchChanged: () => setState(() {}),
-                    onSelect: (module) => setState(() => _module = module),
+                    onSelect: _selectModule,
                   ),
                   if (_message != null)
                     Padding(
@@ -3498,6 +3548,9 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
                   Expanded(
                     child: _AdminModuleBody(
                       module: _module,
+                      hasMoreData: _hasMoreAdminData,
+                      loadingData: _loadingData,
+                      onLoadMore: () => _loadModuleData(_module),
                       query: _search.text,
                       data: _data,
                       metrics: _metrics,
@@ -3718,6 +3771,7 @@ class AdminDataBundle {
     required this.irisPolicies,
     required this.irisEvidence,
     required this.irisReferenceImages,
+    required this.irisReferrals,
     required this.platformConfig,
     required this.platformStatus,
     required this.platformNotices,
@@ -3774,6 +3828,7 @@ class AdminDataBundle {
   final List<Map<String, dynamic>> irisPolicies;
   final List<Map<String, dynamic>> irisEvidence;
   final List<Map<String, dynamic>> irisReferenceImages;
+  final List<Map<String, dynamic>> irisReferrals;
   final List<Map<String, dynamic>> platformConfig;
   final List<Map<String, dynamic>> platformStatus;
   final List<Map<String, dynamic>> platformNotices;
@@ -3830,6 +3885,7 @@ class AdminDataBundle {
         irisPolicies: [],
         irisEvidence: [],
         irisReferenceImages: [],
+        irisReferrals: [],
         platformConfig: [],
         platformStatus: [],
         platformNotices: [],
@@ -3845,6 +3901,106 @@ class AdminDataBundle {
         senderDrafts: [],
         riderPresence: [],
       );
+
+  factory AdminDataBundle.fromCollections(
+    Map<String, List<Map<String, dynamic>>> records,
+  ) {
+    List<Map<String, dynamic>> get(String key) => records[key] ?? const [];
+    return AdminDataBundle(
+      deliveries: get('deliveryRequests'),
+      users: get('users'),
+      riders: get('riderProfiles'),
+      adminUsers: get('adminUsers'),
+      payments: get('payments'),
+      payoutRequests: get('payoutRequests'),
+      riderEarnings: get('riderEarnings'),
+      riderWalletTransactions: get('riderWalletTransactions'),
+      wallets: get('wallets'),
+      walletTransactions: get('walletTransactions'),
+      businessWallets: get('business_wallets'),
+      businessInvoices: get('businessInvoices'),
+      businessRothPurchases: get('businessRothPurchases'),
+      deliveryTips: get('deliveryTips'),
+      ratings: get('driverRatings'),
+      supportTickets: get('supportTickets'),
+      healthPlusPayments: get('healthPlusPayments'),
+      healthPlusPickups: get('prescriptionPickups'),
+      healthPlusProfiles: get('healthPlusProfiles'),
+      recurringPickupSchedules: get('recurringPickupSchedules'),
+      healthPlusCustodyArchive: get('healthPlusCustodyArchive'),
+      businessAccounts: get('businessAccounts'),
+      giftOrders: [
+        ...get('giftOrders'),
+        ...get('businessGiftOrders'),
+        ...get('giftRecurringSeries'),
+      ],
+      giftRequests: get('giftRequests'),
+      giftBrands: get('giftBrands'),
+      giftCampaignParticipants: get('giftCampaignParticipants'),
+      giftCampaignMatches: get('giftCampaignMatches'),
+      auditLogs: get('adminAuditLogs'),
+      chats: get('chats'),
+      riderApplications: get('riderApplications'),
+      riderDocuments: get('riderDocuments'),
+      riderOnboardingEvents: get('riderOnboardingEvents'),
+      driverPerformanceMetrics: get('driverPerformanceMetrics'),
+      websiteVisitors: get('websiteVisitors'),
+      irisCanonicalObjects: get('irisCanonicalObjects'),
+      irisLearningCases: [
+        ...get('irisLearningCases'),
+        ...get('iris_learning_review_candidates'),
+      ],
+      irisLearningOutliers: get('irisLearningOutliers'),
+      irisPolicies: get('irisPolicies'),
+      irisEvidence: get('irisEvidence'),
+      irisReferenceImages: get('irisReferenceImages'),
+      irisReferrals: get('irisReferrals'),
+      platformConfig: get('platformConfig'),
+      platformStatus: get('platformStatus'),
+      platformNotices: get('platformNotices'),
+      platformVersions: get('platformVersions'),
+      notifications: get('notifications'),
+      messageReports: get('messageReports'),
+      adminNotes: get('adminNotes'),
+      senderTrustEvents: get('senderTrustEvents'),
+      recognitionAwards: get('recognitionAwards'),
+      recognitionAuditLogs: get('recognitionAuditLogs'),
+      recognitionCounters: get('recognitionCounters'),
+      rateLimits: get('rateLimits'),
+      senderDrafts: get('senderBookingDrafts'),
+      riderPresence: get('riderPresence'),
+    );
+  }
+
+  AdminDataBundle mergedWith(AdminDataBundle page) => AdminDataBundle(
+        deliveries: [...deliveries, ...page.deliveries], users: [...users, ...page.users],
+        riders: [...riders, ...page.riders], adminUsers: [...adminUsers, ...page.adminUsers],
+        payments: [...payments, ...page.payments], payoutRequests: [...payoutRequests, ...page.payoutRequests],
+        riderEarnings: [...riderEarnings, ...page.riderEarnings], riderWalletTransactions: [...riderWalletTransactions, ...page.riderWalletTransactions],
+        wallets: [...wallets, ...page.wallets], walletTransactions: [...walletTransactions, ...page.walletTransactions],
+        businessWallets: [...businessWallets, ...page.businessWallets], businessInvoices: [...businessInvoices, ...page.businessInvoices],
+        businessRothPurchases: [...businessRothPurchases, ...page.businessRothPurchases], deliveryTips: [...deliveryTips, ...page.deliveryTips],
+        ratings: [...ratings, ...page.ratings], supportTickets: [...supportTickets, ...page.supportTickets],
+        healthPlusPayments: [...healthPlusPayments, ...page.healthPlusPayments], healthPlusPickups: [...healthPlusPickups, ...page.healthPlusPickups],
+        healthPlusProfiles: [...healthPlusProfiles, ...page.healthPlusProfiles], recurringPickupSchedules: [...recurringPickupSchedules, ...page.recurringPickupSchedules],
+        healthPlusCustodyArchive: [...healthPlusCustodyArchive, ...page.healthPlusCustodyArchive], businessAccounts: [...businessAccounts, ...page.businessAccounts],
+        giftOrders: [...giftOrders, ...page.giftOrders], giftRequests: [...giftRequests, ...page.giftRequests], giftBrands: [...giftBrands, ...page.giftBrands],
+        giftCampaignParticipants: [...giftCampaignParticipants, ...page.giftCampaignParticipants], giftCampaignMatches: [...giftCampaignMatches, ...page.giftCampaignMatches],
+        auditLogs: [...auditLogs, ...page.auditLogs], chats: [...chats, ...page.chats], riderApplications: [...riderApplications, ...page.riderApplications],
+        riderDocuments: [...riderDocuments, ...page.riderDocuments], riderOnboardingEvents: [...riderOnboardingEvents, ...page.riderOnboardingEvents],
+        driverPerformanceMetrics: [...driverPerformanceMetrics, ...page.driverPerformanceMetrics], websiteVisitors: [...websiteVisitors, ...page.websiteVisitors],
+        irisCanonicalObjects: [...irisCanonicalObjects, ...page.irisCanonicalObjects], irisLearningCases: [...irisLearningCases, ...page.irisLearningCases],
+        irisLearningOutliers: [...irisLearningOutliers, ...page.irisLearningOutliers], irisPolicies: [...irisPolicies, ...page.irisPolicies],
+        irisEvidence: [...irisEvidence, ...page.irisEvidence], irisReferenceImages: [...irisReferenceImages, ...page.irisReferenceImages],
+        irisReferrals: [...irisReferrals, ...page.irisReferrals],
+        platformConfig: [...platformConfig, ...page.platformConfig], platformStatus: [...platformStatus, ...page.platformStatus],
+        platformNotices: [...platformNotices, ...page.platformNotices], platformVersions: [...platformVersions, ...page.platformVersions],
+        notifications: [...notifications, ...page.notifications], messageReports: [...messageReports, ...page.messageReports],
+        adminNotes: [...adminNotes, ...page.adminNotes], senderTrustEvents: [...senderTrustEvents, ...page.senderTrustEvents],
+        recognitionAwards: [...recognitionAwards, ...page.recognitionAwards], recognitionAuditLogs: [...recognitionAuditLogs, ...page.recognitionAuditLogs],
+        recognitionCounters: [...recognitionCounters, ...page.recognitionCounters], rateLimits: [...rateLimits, ...page.rateLimits],
+        senderDrafts: [...senderDrafts, ...page.senderDrafts], riderPresence: [...riderPresence, ...page.riderPresence],
+      );
 }
 
 class AdminRepository {
@@ -3857,144 +4013,110 @@ class AdminRepository {
   int _activeReads = 0;
   final List<String> failures = [];
   final List<String> denied = [];
+  final Map<String, String> _nextCursors = {};
+  bool hasMoreFor(AdminModule module) =>
+      _nextCursors.keys.any((key) => key.startsWith('${module.name}:'));
 
   Future<AdminDataBundle> load({
-    required bool canManageAdmins,
-    required bool canViewFinance,
-    required bool canViewSupport,
-    required bool canViewHealthPlus,
+    required AdminModule module,
+    required Set<AdminPermission> permissions,
+    bool loadMore = false,
   }) async {
-    final results = await Future.wait([
-      _page('deliveryRequests'),
-      _page('users'),
-      _page('riderProfiles'),
-      _page('adminUsers'),
-      _page('payments'),
-      _page('payoutRequests'),
-      _page('riderEarnings'),
-      _page('riderWalletTransactions'),
-      _page('wallets'),
-      _page('walletTransactions'),
-      _page('business_wallets'),
-      _page('businessInvoices'),
-      _page('businessRothPurchases'),
-      _page('driverRatings'),
-      _page('deliveryTips'),
-      _page('supportTickets'),
-      _page('healthPlusPayments'),
-      _page('prescriptionPickups'),
-      _page('healthPlusProfiles'),
-      _page('recurringPickupSchedules'),
-      _page('healthPlusCustodyArchive'),
-      _page('businessAccounts'),
-      Future.wait([
-        _page('giftOrders'),
-        _page('businessGiftOrders'),
-        _page('giftRecurringSeries'),
-      ]).then(
-          (groups) => groups.expand((group) => group).toList(growable: false)),
-      _page('giftRequests'),
-      _page('giftBrands'),
-      _page('giftCampaignParticipants'),
-      _page('giftCampaignMatches'),
-      _page('adminAuditLogs'),
-      _page('chats'),
-      _page('riderApplications'),
-      _page('riderDocuments'),
-      _page('riderOnboardingEvents'),
-      _page('driverPerformanceMetrics'),
-      _page('websiteVisitors'),
-      _page('irisCanonicalObjects'),
-      Future.wait([
-        _page('irisLearningCases'),
-        _page('iris_learning_review_candidates'),
-      ]).then((groups) {
-        final byId = <String, Map<String, dynamic>>{};
-        for (final group in groups) {
-          for (final record in group) {
-            byId['${record['id']}'] = record;
-          }
-        }
-        return byId.values.toList(growable: false);
-      }),
-      _page('irisLearningOutliers'),
-      _page('irisPolicies'),
-      _page('irisEvidence'),
-      _page('irisReferenceImages'),
-      _page('platformConfig'),
-      _page('platformStatus'),
-      _page('platformNotices'),
-      _page('platformVersions'),
-      _page('notifications'),
-      _page('messageReports'),
-      _page('adminNotes'),
-      _page('senderTrustEvents'),
-      _page('recognitionAwards'),
-      _page('recognitionAuditLogs'),
-      _page('recognitionCounters'),
-      _page('rateLimits'),
-      _page('senderBookingDrafts'),
-      _page('riderPresence'),
-    ]);
-    return AdminDataBundle(
-      deliveries: results[0],
-      users: results[1],
-      riders: results[2],
-      adminUsers: results[3],
-      payments: results[4],
-      payoutRequests: results[5],
-      riderEarnings: results[6],
-      riderWalletTransactions: results[7],
-      wallets: results[8],
-      walletTransactions: results[9],
-      businessWallets: results[10],
-      businessInvoices: results[11],
-      businessRothPurchases: results[12],
-      ratings: results[13],
-      deliveryTips: results[14],
-      supportTickets: results[15],
-      healthPlusPayments: results[16],
-      healthPlusPickups: results[17],
-      healthPlusProfiles: results[18],
-      recurringPickupSchedules: results[19],
-      healthPlusCustodyArchive: results[20],
-      businessAccounts: results[21],
-      giftOrders: results[22],
-      giftRequests: results[23],
-      giftBrands: results[24],
-      giftCampaignParticipants: results[25],
-      giftCampaignMatches: results[26],
-      auditLogs: results[27],
-      chats: results[28],
-      riderApplications: results[29],
-      riderDocuments: results[30],
-      riderOnboardingEvents: results[31],
-      driverPerformanceMetrics: results[32],
-      websiteVisitors: results[33],
-      irisCanonicalObjects: results[34],
-      irisLearningCases: results[35],
-      irisLearningOutliers: results[36],
-      irisPolicies: results[37],
-      irisEvidence: results[38],
-      irisReferenceImages: results[39],
-      platformConfig: results[40],
-      platformStatus: results[41],
-      platformNotices: results[42],
-      platformVersions: results[43],
-      notifications: results[44],
-      messageReports: results[45],
-      adminNotes: results[46],
-      senderTrustEvents: results[47],
-      recognitionAwards: results[48],
-      recognitionAuditLogs: results[49],
-      recognitionCounters: results[50],
-      rateLimits: results[51],
-      senderDrafts: results[52],
-      riderPresence: results[53],
-    );
+    final collections = _collectionsFor(module, permissions: permissions);
+    final cursorPrefix = '${module.name}:';
+    if (!loadMore) {
+      _nextCursors.removeWhere((key, _) => key.startsWith(cursorPrefix));
+    }
+    final pageCollections = loadMore
+        ? collections.where((collection) =>
+            _nextCursors.containsKey('$cursorPrefix$collection')).toList(growable: false)
+        : collections;
+    final results = await Future.wait(pageCollections.map((collection) =>
+      _page(collection, cursorKey: '$cursorPrefix$collection',
+        cursor: loadMore ? _nextCursors['$cursorPrefix$collection'] : null)));
+    return AdminDataBundle.fromCollections({
+      for (var i = 0; i < pageCollections.length; i++) pageCollections[i]: results[i],
+    });
   }
 
-  Future<List<Map<String, dynamic>>> _page(String collection) async {
+  List<String> _collectionsFor(AdminModule module, {
+    required Set<AdminPermission> permissions,
+  }) {
+    final common = <String>['deliveryRequests'];
+    final finance = <String>['payments', 'payoutRequests',
+      'riderEarnings', 'riderWalletTransactions', 'wallets', 'walletTransactions',
+      'business_wallets', 'businessInvoices', 'businessRothPurchases', 'deliveryTips'];
+    final support = <String>['supportTickets', 'chats', 'messageReports', 'adminNotes', 'notifications'];
+    final health = <String>['healthPlusPayments', 'prescriptionPickups',
+      'healthPlusProfiles', 'recurringPickupSchedules', 'healthPlusCustodyArchive'];
+    final audit = <String>['adminAuditLogs'];
+    final gifts = <String>['giftOrders', 'businessGiftOrders', 'giftRecurringSeries',
+      'giftRequests', 'giftBrands', 'giftCampaignParticipants', 'giftCampaignMatches'];
+    final iris = <String>['irisCanonicalObjects', 'irisLearningCases',
+      'iris_learning_review_candidates', 'irisLearningOutliers', 'irisPolicies',
+      'irisEvidence', 'irisReferenceImages'];
+    return switch (module) {
+      AdminModule.dashboard => [...common, 'users', 'riderProfiles', ...finance.take(1), ...support.take(1), ...health.take(1), 'businessAccounts', 'giftOrders'],
+      AdminModule.visitorAnalytics => ['websiteVisitors'],
+      AdminModule.newsletter || AdminModule.rothGrantCampaigns => const [],
+      AdminModule.deliveries => [...common, 'riderProfiles'],
+      AdminModule.discrepancyReview => [...common, ...audit, ...iris, 'irisReferrals'],
+      AdminModule.irisRepository => ['irisCanonicalObjects', 'irisReferenceImages', ...audit],
+      AdminModule.irisCandidates => [...common, 'irisLearningCases', 'iris_learning_review_candidates', 'irisEvidence'],
+      AdminModule.governance => [...common, 'users', 'riderProfiles', 'payments', 'wallets', 'businessInvoices', 'businessAccounts', 'prescriptionPickups', 'recurringPickupSchedules', 'giftOrders', 'giftRequests', 'giftCampaignMatches', 'irisCanonicalObjects', 'irisLearningCases', 'irisEvidence', 'notifications', 'chats', ...audit, 'rateLimits', 'senderBookingDrafts', 'riderPresence'],
+      AdminModule.recognition => ['users', 'riderProfiles', 'businessAccounts', 'recognitionAwards', 'recognitionAuditLogs', 'recognitionCounters'],
+      AdminModule.users => ['users', 'senderTrustEvents'],
+      AdminModule.riders || AdminModule.verification => ['riderProfiles', 'riderApplications', 'riderDocuments', 'riderOnboardingEvents', 'driverPerformanceMetrics', ...audit, 'adminNotes', 'driverRatings', ...finance.take(1), ...common],
+      AdminModule.support => [...support, ...common, ...finance.take(1), ...audit],
+      AdminModule.finance => [...finance, ...common, 'users', 'riderProfiles', 'driverRatings', ...support.take(1), ...audit],
+      AdminModule.healthPlus => [...health, ...common, ...support.take(1)],
+      AdminModule.business => ['businessAccounts', ...common, 'prescriptionPickups', 'giftOrders', 'businessGiftOrders', 'giftRequests', 'business_wallets', 'businessInvoices', 'businessRothPurchases', ...audit, ...finance.take(1), ...support.take(1)],
+      AdminModule.gifts => [...gifts, ...common, ...finance.take(1), ...support.take(1), ...audit],
+      AdminModule.troubleshooting => [...common, ...finance.take(1), ...support.take(1), 'driverRatings'],
+      AdminModule.analytics => [...common, ...finance.take(1), 'users', 'riderProfiles', 'driverPerformanceMetrics', 'giftCampaignMatches', 'irisLearningOutliers', 'prescriptionPickups', ...gifts.take(2), ...support.take(1)],
+      AdminModule.audit => [...audit, 'users', 'riderProfiles', 'businessAccounts', ...common, 'giftOrders', 'giftRequests', 'prescriptionPickups', ...support.take(1), ...finance.take(1)],
+      AdminModule.chat => ['chats', 'messageReports'],
+      AdminModule.settings => ['adminUsers', 'platformConfig', 'platformStatus', 'platformNotices', 'platformVersions', 'notifications', ...audit],
+    }.toSet().whereType<String>()
+        .where((collection) => _hasDatasetPermission(collection, permissions))
+        .toList(growable: false);
+  }
+
+  bool _hasDatasetPermission(
+    String collection,
+    Set<AdminPermission> permissions,
+  ) {
+    final permission = switch (collection) {
+      'deliveryRequests' || 'irisCanonicalObjects' || 'irisLearningCases' ||
+      'iris_learning_review_candidates' || 'irisLearningOutliers' || 'irisPolicies' ||
+      'irisEvidence' || 'irisReferenceImages' || 'irisReferrals' || 'senderBookingDrafts' => AdminPermission.viewDeliveries,
+      'users' => AdminPermission.viewCustomers,
+      'senderTrustEvents' || 'rateLimits' => AdminPermission.viewRisk,
+      'riderProfiles' || 'riderApplications' || 'riderDocuments' ||
+      'riderOnboardingEvents' || 'driverPerformanceMetrics' || 'driverRatings' ||
+      'recognitionAwards' || 'recognitionCounters' || 'riderPresence' => AdminPermission.viewDrivers,
+      'adminUsers' || 'platformConfig' => AdminPermission.manageAdmins,
+      'payments' || 'payoutRequests' || 'riderEarnings' || 'riderWalletTransactions' ||
+      'wallets' || 'walletTransactions' || 'business_wallets' || 'businessInvoices' ||
+      'businessRothPurchases' || 'deliveryTips' || 'healthPlusPayments' => AdminPermission.viewFinance,
+      'supportTickets' || 'chats' || 'messageReports' || 'adminNotes' || 'notifications' => AdminPermission.viewSupport,
+      'prescriptionPickups' || 'healthPlusProfiles' || 'recurringPickupSchedules' ||
+      'healthPlusCustodyArchive' => AdminPermission.viewHealthPlus,
+      'businessAccounts' || 'businessGiftOrders' => AdminPermission.viewBusiness,
+      'giftOrders' || 'giftRecurringSeries' || 'giftRequests' ||
+      'giftBrands' || 'giftCampaignParticipants' || 'giftCampaignMatches' => AdminPermission.viewGifts,
+      'adminAuditLogs' || 'recognitionAuditLogs' => AdminPermission.viewAudit,
+      'websiteVisitors' => AdminPermission.viewAnalytics,
+      'platformStatus' || 'platformNotices' || 'platformVersions' => AdminPermission.viewDashboard,
+      _ => null,
+    };
+    return permission == null || permissions.contains(permission);
+  }
+
+  Future<List<Map<String, dynamic>>> _page(String collection, {
+    required String cursorKey,
+    String? cursor,
+  }) async {
     await _acquireReadSlot();
     try {
       final idToken = await _idToken;
@@ -4008,11 +4130,22 @@ class AdminRepository {
       }
       final data = await invokeAdminCallable(
         route: 'adminQueryPage',
-        data: {'collection': collection, 'pageSize': 50},
+        data: {
+          'collection': collection,
+          'pageSize': 50,
+          if (cursor != null) 'cursor': cursor,
+          if (collection == 'irisReferrals') 'status': 'open',
+        },
         idToken: idToken,
         appCheckToken: appCheckToken,
       ).timeout(const Duration(seconds: 20));
       final records = (data['records'] as List? ?? const []);
+      final nextCursor = data['nextCursor'] as String?;
+      if (nextCursor != null && nextCursor.isNotEmpty) {
+        _nextCursors[cursorKey] = nextCursor;
+      } else {
+        _nextCursors.remove(cursorKey);
+      }
       return records
           .map(
             (record) => <String, dynamic>{
@@ -4352,6 +4485,9 @@ class _AdminTopBar extends StatelessWidget {
 class _AdminModuleBody extends StatelessWidget {
   const _AdminModuleBody({
     required this.module,
+    required this.hasMoreData,
+    required this.loadingData,
+    required this.onLoadMore,
     required this.query,
     required this.data,
     required this.metrics,
@@ -4443,6 +4579,9 @@ class _AdminModuleBody extends StatelessWidget {
   });
 
   final AdminModule module;
+  final bool hasMoreData;
+  final bool loadingData;
+  final VoidCallback onLoadMore;
   final String query;
   final AdminDataBundle data;
   final AdminMetricSnapshot metrics;
@@ -4628,6 +4767,7 @@ class _AdminModuleBody extends StatelessWidget {
               auditLogs: data.auditLogs,
               canonicalObjects: data.irisCanonicalObjects,
               learningCases: data.irisLearningCases,
+              referrals: data.irisReferrals,
               policies: data.irisPolicies,
               evidenceRecords: data.irisEvidence,
               referenceImages: data.irisReferenceImages,
@@ -4945,6 +5085,18 @@ class _AdminModuleBody extends StatelessWidget {
               onRetryNotificationDelivery: onRetryNotificationDelivery,
             ),
         },
+        if (hasMoreData)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: OutlinedButton.icon(
+              onPressed: loadingData ? null : onLoadMore,
+              icon: loadingData
+                  ? const SizedBox(width: 16, height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.expand_more_rounded),
+              label: const Text('Load more records'),
+            ),
+          ),
       ],
     );
   }
@@ -6258,6 +6410,7 @@ class _IrisOperationsModule extends StatelessWidget {
     required this.auditLogs,
     required this.canonicalObjects,
     required this.learningCases,
+    required this.referrals,
     required this.policies,
     required this.evidenceRecords,
     required this.referenceImages,
@@ -6277,6 +6430,7 @@ class _IrisOperationsModule extends StatelessWidget {
   final List<Map<String, dynamic>> auditLogs;
   final List<Map<String, dynamic>> canonicalObjects;
   final List<Map<String, dynamic>> learningCases;
+  final List<Map<String, dynamic>> referrals;
   final List<Map<String, dynamic>> policies;
   final List<Map<String, dynamic>> evidenceRecords;
   final List<Map<String, dynamic>> referenceImages;
@@ -6403,7 +6557,10 @@ class _IrisOperationsModule extends StatelessWidget {
           title: 'IRIS Referrals Queue',
           subtitle:
               'Referral required, unsupported and prohibited parcel reviews awaiting Admin resolution.',
-          records: irisRecords.where(_isIrisReferralRecord).toList(),
+          records: [
+            ...referrals.where((record) => '${record['status']}'.toLowerCase() == 'open'),
+            ...irisRecords.where(_isIrisReferralRecord),
+          ],
           query: query,
           fields: const [
             'id',
@@ -6620,24 +6777,6 @@ class _IrisCanonicalLibraryModule extends StatelessWidget {
                     }, 'edited'),
                   ),
                 ),
-                for (final action in const [
-                  ('Bulk edit', 'bulk_edited'),
-                  ('Bulk merge', 'bulk_merged'),
-                  ('Bulk category', 'bulk_category_changed'),
-                  ('Bulk vehicle', 'bulk_vehicle_changed'),
-                  ('Bulk activate', 'activated'),
-                  ('Bulk deactivate', 'deactivated'),
-                  ('Export', 'bulk_exported'),
-                ])
-                  _MiniAction(
-                    label: action.$1,
-                    onPressed: records.isEmpty
-                        ? null
-                        : () => unawaited(
-                              onUpdateRepositoryRecord(
-                                  records.first, action.$2),
-                            ),
-                  ),
               ],
             ),
           ),
@@ -6686,18 +6825,6 @@ class _IrisCanonicalLibraryModule extends StatelessWidget {
                       label: 'Deactivate',
                       onPressed: () => unawaited(
                         onUpdateRepositoryRecord(record, 'deactivated'),
-                      ),
-                    ),
-                    _MiniAction(
-                      label: 'History',
-                      onPressed: () => unawaited(
-                        onUpdateRepositoryRecord(record, 'history_reviewed'),
-                      ),
-                    ),
-                    _MiniAction(
-                      label: 'Bulk export',
-                      onPressed: () => unawaited(
-                        onUpdateRepositoryRecord(record, 'bulk_exported'),
                       ),
                     ),
                     ..._irisReferenceImageActions(
