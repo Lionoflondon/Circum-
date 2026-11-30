@@ -1116,6 +1116,16 @@ void main() {
       expect(source, contains('same request ID will be reused'));
     });
 
+    test('Roth campaigns fit the Admin shared scroll container', () {
+      final source = File(
+        'lib/app/admin/roth_grant_campaigns.dart',
+      ).readAsStringSync();
+
+      expect(source, contains('class RothGrantCampaignsModule'));
+      expect(source, contains('return Column('));
+      expect(source, isNot(contains('return ListView(')));
+    });
+
     test('Admin data bundle starts empty before live loaders resolve', () {
       final data = AdminDataBundle.empty();
 
