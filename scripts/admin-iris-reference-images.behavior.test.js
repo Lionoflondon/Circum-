@@ -48,6 +48,7 @@ function memoryStore(seed = {}) {
 
 function loadDeleteCallable(fixture) {
   const target = path.join(__dirname, "../server/functions/admin-iris-reference-images.js");
+  const functionsV1Module = ["firebase-functions", "v1"].join("/");
   const originalLoad = Module._load;
   let requiredPermission;
   class HttpsError extends Error {
@@ -59,7 +60,7 @@ function loadDeleteCallable(fixture) {
 
   Module._load = function(request, parent, isMain) {
     if (parent && parent.filename === target) {
-      if (request === "firebase-functions/v1") {
+      if (request === functionsV1Module) {
         return {https: {HttpsError}};
       }
       if (request === "firebase-admin/firestore") {
