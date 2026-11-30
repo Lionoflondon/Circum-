@@ -81,12 +81,17 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
           () => _message = 'Enter a user UID, amount and mandatory reason.');
       return;
     }
+    if (amount > 1000000) {
+      setState(() => _message =
+          'Individual grants are limited to 1,000,000 Roth.');
+      return;
+    }
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Confirm individual Roth grant'),
             content: Text(
-                'Grant $amount Roth to $uid?\n\nReason: $reason\n\nThis creates one audited financial event.'),
+                'Grant $amount Roth to $uid?\n\nMaximum individual grant: 1,000,000 Roth.\n\nReason: $reason\n\nThis creates one audited financial event.'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(context, false),
@@ -265,7 +270,9 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         TextField(
             controller: _individualAmount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Roth amount')),
+            decoration: const InputDecoration(
+                labelText: 'Roth amount',
+                helperText: 'Individual grants: maximum 1,000,000 Roth')),
         const SizedBox(height: 8),
         TextField(
             controller: _individualReason,
