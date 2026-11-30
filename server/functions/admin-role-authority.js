@@ -1,5 +1,5 @@
 /* eslint-disable require-jsdoc, max-len */
-const functions = require("firebase-functions/v1");
+const functions = require("firebase-functions");
 const {getFirestore} = require("firebase-admin/firestore");
 const {
   tokenRoles,
