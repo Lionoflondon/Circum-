@@ -26,7 +26,7 @@ test("IRIS reference image callables are exported", () => {
 test("IRIS reference image workflow is admin-only and audited", () => {
   assert.match(
       source,
-      /requireAdmin\(context, "IRIS administrator access is required\."\)/,
+      /resolveAdminActor\(context,\s*\{\s*permission: "deliveries\.manage"/,
   );
   assert.match(adminPermissions, /super_admin/);
   assert.match(adminPermissions, /operations_admin/);

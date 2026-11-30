@@ -6,7 +6,8 @@ const functions = require("firebase-functions/v1");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getAuth} = require("firebase-admin/auth");
 const {BALANCE_TYPES, TRANSACTION_TYPES, roundMoney} = require("./roth-ledger-core");
-const {recordRothMovement, requireTrustedRothAdmin} = require("./roth-ledger");
+const {recordRothMovement} = require("./roth-ledger");
+const {resolveAdminActor} = require("./admin-auth");
 
 const MAX_ROTH_PER_USER = 1000;
 const MAX_CAMPAIGN_ROTH = 1000000;
@@ -117,6 +118,16 @@ async function loadDefinition(campaign) {
   };
 }
 
+function assertCampaignApprover(campaign, actorUid) {
+  const creator = clean(campaign.createdBy || campaign.dryRunBy);
+  if (!creator || creator === clean(actorUid)) {
+    throw new functions.https.HttpsError(
+        "failed-precondition",
+        "A different Finance Admin must approve this Roth campaign.",
+    );
+  }
+}
+
 function reconcileGrantRecords(recipients, ledger) {
   const ledgerByUid = new Map();
   for (const entry of ledger) {
@@ -135,7 +146,10 @@ function reconcileGrantRecords(recipients, ledger) {
 }
 
 exports.createRothGrantCampaign = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
-  const actor = await requireTrustedRothAdmin(context);
+  const actor = await resolveAdminActor(context, {
+    permission: "finance.manage",
+    message: "Finance Admin access is required for Roth grants.",
+  });
   const definition = campaignDefinition(data || {});
   if (!definition.name) throw new functions.https.HttpsError("invalid-argument", "Campaign name is required.");
   const db = getFirestore();
@@ -148,7 +162,10 @@ exports.createRothGrantCampaign = functions.runWith({enforceAppCheck: true}).htt
 });
 
 exports.adminGrantRothToUser = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
-  const actor = await requireTrustedRothAdmin(context);
+  const actor = await resolveAdminActor(context, {
+    permission: "finance.manage",
+    message: "Finance Admin access is required for Roth grants.",
+  });
   const grantId = requireGrantId(data || {});
   const reason = requireReason(data || {});
   const amount = roundMoney(Number(data.amountRoth));
@@ -195,7 +212,10 @@ exports.adminGrantRothToUser = functions.runWith({enforceAppCheck: true}).https.
 });
 
 exports.dryRunRothGrantCampaign = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
-  const actor = await requireTrustedRothAdmin(context);
+  const actor = await resolveAdminActor(context, {
+    permission: "finance.manage",
+    message: "Finance Admin access is required for Roth grants.",
+  });
   const campaignId = requireCampaignId(data || {});
   const db = getFirestore();
   const ref = db.collection("rothGrantCampaigns").doc(campaignId);
@@ -226,7 +246,10 @@ exports.dryRunRothGrantCampaign = functions.runWith({enforceAppCheck: true}).htt
 });
 
 exports.approveRothGrantCampaign = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
-  const actor = await requireTrustedRothAdmin(context);
+  const actor = await resolveAdminActor(context, {
+    permission: "finance.manage",
+    message: "Finance Admin access is required for Roth grants.",
+  });
   const campaignId = requireCampaignId(data || {});
   const db = getFirestore();
   const ref = db.collection("rothGrantCampaigns").doc(campaignId);
@@ -234,6 +257,7 @@ exports.approveRothGrantCampaign = functions.runWith({enforceAppCheck: true}).ht
     const snap = await transaction.get(ref);
     if (!snap.exists || snap.data().status !== "dry_run_complete") throw new functions.https.HttpsError("failed-precondition", "A completed dry run is required.");
     const campaign = snap.data();
+    assertCampaignApprover(campaign, actor.uid);
     if (campaign.definitionHash !== definitionHash(await loadDefinition(campaign))) throw new functions.https.HttpsError("failed-precondition", "Campaign definition changed; rerun the dry run.");
     transaction.update(ref, {status: "approved", approvedBy: actor.uid, approvedAt: FieldValue.serverTimestamp(), approvedDefinitionHash: campaign.definitionHash});
   });
@@ -242,7 +266,10 @@ exports.approveRothGrantCampaign = functions.runWith({enforceAppCheck: true}).ht
 });
 
 exports.executeRothGrantCampaign = functions.runWith({enforceAppCheck: true, timeoutSeconds: 540}).https.onCall(async (data, context) => {
-  const actor = await requireTrustedRothAdmin(context);
+  const actor = await resolveAdminActor(context, {
+    permission: "finance.manage",
+    message: "Finance Admin access is required for Roth grants.",
+  });
   const campaignId = requireCampaignId(data || {});
   const db = getFirestore();
   const ref = db.collection("rothGrantCampaigns").doc(campaignId);
@@ -285,7 +312,10 @@ exports.executeRothGrantCampaign = functions.runWith({enforceAppCheck: true, tim
 });
 
 exports.reconcileRothGrantCampaign = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
-  const actor = await requireTrustedRothAdmin(context);
+  const actor = await resolveAdminActor(context, {
+    permission: "finance.manage",
+    message: "Finance Admin access is required for Roth grants.",
+  });
   const campaignId = requireCampaignId(data || {});
   const db = getFirestore();
   const campaignRef = db.collection("rothGrantCampaigns").doc(campaignId);
@@ -299,7 +329,10 @@ exports.reconcileRothGrantCampaign = functions.runWith({enforceAppCheck: true}).
 });
 
 exports.cancelRothGrantCampaign = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
-  const actor = await requireTrustedRothAdmin(context);
+  const actor = await resolveAdminActor(context, {
+    permission: "finance.manage",
+    message: "Finance Admin access is required for Roth grants.",
+  });
   const campaignId = requireCampaignId(data || {});
   const db = getFirestore();
   const ref = db.collection("rothGrantCampaigns").doc(campaignId);
@@ -320,3 +353,4 @@ module.exports.MAX_CAMPAIGN_ROTH = MAX_CAMPAIGN_ROTH;
 module.exports.definitionHash = definitionHash;
 module.exports.isEligibleUser = isEligibleUser;
 module.exports.reconcileGrantRecords = reconcileGrantRecords;
+module.exports.assertCampaignApprover = assertCampaignApprover;

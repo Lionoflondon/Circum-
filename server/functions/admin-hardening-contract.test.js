@@ -36,5 +36,8 @@ test("Admin page queries are bounded, cursor based and permission checked", () =
   assert.match(source, /Math\.min\(Number\(data\.pageSize\) \|\| 50, 50\)/);
   assert.match(source, /query\.startAfter\(cursor\)/);
   assert.match(source, /hasPermission\(actor\.roles, permission\)/);
-  assert.match(source, /\.count\(\)\.get\(\)/);
+  assert.match(source, /data\.includeTotal === true \? getFirestore\(\)\.collection\(collection\)\.count\(\)\.get\(\)/);
+  assert.match(source, /total: total \? total\.data\(\)\.count : null/);
+  assert.match(source, /irisReferrals: "deliveries\.read"/);
+  assert.match(source, /query\.where\("status", "==", "open"\)/);
 });

@@ -9,7 +9,7 @@ const adminAuth = fs.readFileSync(path.join(__dirname, "admin-auth.js"), "utf8")
 
 test("adjudicateIris requires admin authorization before any privileged access", () => {
   const functionStart = iris.indexOf("const adjudicateIris = functions.https.onCall");
-  const guard = iris.indexOf("const adminUid = requireAdmin(context", functionStart);
+  const guard = iris.indexOf("const actor = await requireIrisAdmin(context)", functionStart);
   const firestore = iris.indexOf("const db = getFirestore()", functionStart);
   const firstDeliveryRead = iris.indexOf("collection(\"deliveryRequests\")", functionStart);
   const firstWrite = iris.indexOf("doc.ref.set", functionStart);
@@ -21,6 +21,7 @@ test("adjudicateIris requires admin authorization before any privileged access",
 });
 
 test("adjudicateIris uses authenticated admin identity for all actor fields", () => {
+  assert.match(iris, /const adminUid = actor\.uid/);
   assert.match(iris, /adminUserId: adminUid/);
   assert.match(iris, /createdBy: adminUid/);
   assert.match(iris, /updatedBy: adminUid/);

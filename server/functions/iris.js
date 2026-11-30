@@ -7,22 +7,17 @@ const {
   customerSafeIris,
   privateIris,
 } = require("./iris-core");
-const {requireAdmin} = require("./admin-auth");
+const {resolveAdminActor} = require("./admin-auth");
 
-function clean(value) {
-  return `${value || ""}`.trim().toLowerCase();
-}
+const IRIS_ADJUDICATION_DECISIONS = new Set([
+  "allowed", "referral_required", "unsupported", "prohibited",
+]);
 
-function requireIrisAdmin(context) {
-  const token = context.auth && context.auth.token ? context.auth.token : {};
-  const roles = Array.isArray(token.roles) ? token.roles.map(clean) : [];
-  const allowed = token.admin === true || token.superAdmin === true ||
-    token.super_admin === true ||
-    [clean(token.adminRole), clean(token.role), ...roles]
-        .some((role) => ["admin", "super_admin", "operations_admin"].includes(role));
-  if (!allowed) {
-    throw new functions.https.HttpsError("permission-denied", "IRIS administrator access is required.");
-  }
+async function requireIrisAdmin(context) {
+  return resolveAdminActor(context, {
+    permission: "deliveries.manage",
+    message: "IRIS administrator access is required.",
+  });
 }
 
 async function loadLearningExamples(description) {
@@ -45,12 +40,12 @@ const analyseIris = functions.https.onCall(async (data, context) => {
 });
 
 const adjudicateIris = functions.https.onCall(async (data, context) => {
-  const adminUid = requireAdmin(context, "IRIS administrator access is required.");
-  requireIrisAdmin(context);
+  const actor = await requireIrisAdmin(context);
+  const adminUid = actor.uid;
   const {requestId, decision, finalCategory, finalWeightBand, finalHandlingFlags, reason, referralType, serviceabilityStatus} = data;
-  if (!requestId || !decision || !reason) {
+  if (!requestId || !IRIS_ADJUDICATION_DECISIONS.has(decision) || !reason) {
     throw new functions.https.HttpsError("invalid-argument",
-        "requestId, decision, and reason are required.");
+        "requestId, a supported decision, and reason are required.");
   }
   const db = getFirestore();
   const snapshot = await db.collection("deliveryRequests").where("requestId", "==", requestId).limit(1).get();
