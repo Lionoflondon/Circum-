@@ -127,7 +127,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         _dryRun = null;
         _dryRunBy = null;
         _campaignApprovedBy = null;
-        _message = 'Campaign created. Run a dry run before approval.';
+        _message = 'Campaign created. Preview the recipient list before approval.';
       });
     } on FirebaseFunctionsException catch (error) {
       setState(() => _message = error.message ?? 'Campaign creation failed.');
@@ -142,7 +142,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
     final reason = _individualReason.text.trim();
     if (uid.isEmpty || amount == null || amount <= 0 || reason.isEmpty) {
       setState(
-          () => _message = 'Enter a user UID, amount and mandatory reason.');
+          () => _message = 'Enter the user account reference, amount and reason.');
       return;
     }
     if (amount > 1000000) {
@@ -158,7 +158,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
           builder: (context) => AlertDialog(
             title: const Text('Confirm individual Roth grant'),
             content: Text(
-                'Grant $amount Roth to $uid?\n\nMaximum individual grant: 1,000,000 Roth.\n\nReason: $reason\n\nThis creates one audited financial event.'),
+                'Add $amount Roth to the account ending ${_accountEnding(uid)}?\n\nMaximum individual grant: 1,000,000 Roth.\n\nReason: $reason\n\nThis records the grant in the financial history.'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(context, false),
@@ -180,7 +180,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       () => 'admin_${DateTime.now().toUtc().microsecondsSinceEpoch}',
     );
     try {
-      final result = await _call('adminGrantRothToUser', {
+      await _call('adminGrantRothToUser', {
         'grantId': grantId,
         'recipientUid': uid,
         'amountRoth': amount,
@@ -189,7 +189,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       });
       _individualGrantIdsBySignature.remove(signature);
       setState(() => _message =
-          'Individual grant completed: ${result['transactionId']}.');
+          'Roth grant recorded and added to the grant history.');
       await _loadGrantHistory(reset: true);
     } on FirebaseFunctionsException catch (error) {
       final message = switch (error.code) {
@@ -198,8 +198,8 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         'permission-denied' =>
           'Your Admin role cannot issue Roth. No Roth was credited.',
         'already-exists' =>
-          'This request ID is already used for different details. Check the grant history before trying again.',
-        _ => 'Grant result could not be confirmed. Retry with the same details; the same request ID will be reused to prevent a duplicate credit.',
+          'This request reference was already used for different details. Check the grant history before trying again.',
+        _ => 'Grant result could not be confirmed. Retry with the same details; this prevents the Roth from being added twice.',
       };
       setState(() => _message = message);
     } finally {
@@ -221,10 +221,10 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         _campaignCreatedBy = '${result['createdBy'] ?? _campaignCreatedBy ?? ''}';
         _dryRunBy = '${result['dryRunBy'] ?? ''}';
         _campaignApprovedBy = null;
-        _message = 'Dry run complete. No wallets or ledgers were changed.';
+        _message = 'Recipient preview complete. No Roth was issued and no balances changed.';
       });
     } on FirebaseFunctionsException catch (error) {
-      setState(() => _message = error.message ?? 'Dry run failed.');
+      setState(() => _message = error.message ?? 'Could not prepare the recipient preview.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -237,7 +237,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
     if (_dryRunBy == null || _dryRunBy!.isEmpty ||
         currentUid == _dryRunBy || currentUid == _campaignCreatedBy) {
       setState(() => _message =
-          'Campaign approval must come from a Finance Admin distinct from the campaign creator and dry-run maker.');
+          'A different Finance Admin must review and approve this recipient preview.');
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -245,7 +245,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
           builder: (context) => AlertDialog(
             title: const Text('Approve Roth campaign'),
             content: Text(
-              'Campaign creator: ${_campaignCreatedBy ?? 'Unavailable'}\nDry-run maker: $_dryRunBy\nYour account: $currentUid\n\nConfirm the eligible recipient count, total issuance, and definition hash before approving.',
+              'Campaign owner: ${_adminActorLabel(_campaignCreatedBy)}\nPreview prepared by: ${_adminActorLabel(_dryRunBy)}\nYour Admin account: ${_adminActorLabel(currentUid)}\n\nCheck the number of recipients and total Roth amount. This preview is tied to the exact recipient list; create a new preview if the campaign changes.',
             ),
             actions: [
               TextButton(
@@ -269,7 +269,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       final result = await _call('approveRothGrantCampaign', {'campaignId': id});
       setState(() {
         _campaignApprovedBy = '${result['approvedBy'] ?? ''}';
-        _message = 'Campaign approved by $_campaignApprovedBy.';
+        _message = 'A second Finance Admin approved the campaign.';
       });
     } on FirebaseFunctionsException catch (error) {
       setState(() => _message = error.message ?? 'Approval failed.');
@@ -284,7 +284,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
     if (id == null || dryRun == null || _campaignApprovedBy == null ||
         _campaignApprovedBy!.isEmpty) {
       setState(() => _message =
-          'A second Finance Admin must approve this dry run before execution.');
+          'A second Finance Admin must approve this recipient preview before any Roth is issued.');
       return;
     }
     final count = dryRun['eligibleRecipients'] ?? 0;
@@ -292,16 +292,16 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Confirm Roth campaign'),
+            title: const Text('Issue Roth to campaign recipients?'),
             content: Text(
-                'Grant ${_amount.text} Roth to $count eligible users\n\nTotal Roth issuance: $total Roth\n\nThis action is irreversible except through an audited reversal.'),
+                'This will issue ${_amount.text} Roth to each of $count eligible users.\n\nTotal Roth to be issued: $total Roth.\n\nThis changes user balances. It cannot be undone directly; corrections require a separately recorded reversal.'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(context, false),
                   child: const Text('Cancel')),
               FilledButton(
                   onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Execute')),
+                  child: const Text('Issue Roth')),
             ],
           ),
         ) ??
@@ -315,7 +315,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       final result =
           await _call('executeRothGrantCampaign', {'campaignId': id});
       setState(() => _message =
-          'Execution batch: ${result['granted']} granted, ${result['failures']} failed.');
+          'Granting complete: ${result['granted']} users received Roth; ${result['failures']} could not be processed.');
     } on FirebaseFunctionsException catch (error) {
       setState(() => _message = error.message ?? 'Execution failed.');
     } finally {
@@ -331,10 +331,10 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       final result =
           await _call('reconcileRothGrantCampaign', {'campaignId': id});
       setState(() => _message = result['ok'] == true
-          ? 'Reconciliation passed.'
-          : 'Reconciliation found a discrepancy. Stop and investigate.');
+          ? 'Grant records match.'
+          : 'Grant records do not match. Stop and investigate before continuing.');
     } on FirebaseFunctionsException catch (error) {
-      setState(() => _message = error.message ?? 'Reconciliation failed.');
+      setState(() => _message = error.message ?? 'Could not check grant records.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -348,7 +348,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       final result = await _call(
           'executeRothGrantCampaign', {'campaignId': id, 'retryFailed': true});
       setState(() => _message =
-          'Retry batch: ${result['granted']} granted, ${result['failures']} failed.');
+          'Retry complete: ${result['granted']} users received Roth; ${result['failures']} could not be processed.');
     } on FirebaseFunctionsException catch (error) {
       setState(() => _message = error.message ?? 'Retry failed.');
     } finally {
@@ -375,7 +375,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Roth Grant Campaigns',
+        const Text('Roth group grants',
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         const Text(
@@ -386,7 +386,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         const SizedBox(height: 8),
         TextField(
             controller: _individualUid,
-            decoration: const InputDecoration(labelText: 'Circum user UID')),
+            decoration: const InputDecoration(labelText: 'User account reference', helperText: 'Copy the account reference from the Users page')),
         const SizedBox(height: 8),
         TextField(
             controller: _individualAmount,
@@ -397,19 +397,19 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         const SizedBox(height: 8),
         TextField(
             controller: _individualReason,
-            decoration: const InputDecoration(labelText: 'Mandatory reason')),
+            decoration: const InputDecoration(labelText: 'Reason for this grant')),
         const SizedBox(height: 8),
         TextField(
             controller: _individualReference,
             decoration: const InputDecoration(
-                labelText: 'Internal reference (optional)')),
+                labelText: 'Optional note or reference')),
         const SizedBox(height: 8),
         FilledButton.icon(
             onPressed: _busy ? null : _grantIndividual,
             icon: const Icon(Icons.person_add_alt_1),
             label: const Text('Grant Roth to user')),
         const Divider(height: 32),
-        const Text('Campaign / global issuance',
+        const Text('Give Roth to a group',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         TextField(
@@ -424,7 +424,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
             controller: _amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration:
-                const InputDecoration(labelText: 'Roth per eligible user')),
+                const InputDecoration(labelText: 'Roth for each eligible user')),
         const SizedBox(height: 16),
         Wrap(spacing: 10, runSpacing: 10, children: [
           FilledButton.icon(
@@ -434,7 +434,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
           OutlinedButton.icon(
               onPressed: _busy ? null : _runDryRun,
               icon: const Icon(Icons.science),
-              label: const Text('Run dry run')),
+              label: const Text('Preview recipients')),
           OutlinedButton.icon(
               onPressed: _busy || _dryRun == null ? null : _approve,
               icon: const Icon(Icons.verified),
@@ -444,15 +444,15 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
                   ? null
                   : _execute,
               icon: const Icon(Icons.play_arrow),
-              label: const Text('Execute batch')),
+              label: const Text('Issue Roth to recipients')),
           OutlinedButton.icon(
               onPressed: _busy || _campaignId == null ? null : _retryFailed,
               icon: const Icon(Icons.replay),
-              label: const Text('Retry failures')),
+              label: const Text('Retry unsuccessful grants')),
           OutlinedButton.icon(
               onPressed: _busy || _campaignId == null ? null : _reconcile,
               icon: const Icon(Icons.rule),
-              label: const Text('Reconcile')),
+              label: const Text('Check grant records')),
           TextButton.icon(
               onPressed: _busy || _campaignId == null ? null : _cancel,
               icon: const Icon(Icons.cancel_outlined),
@@ -460,7 +460,7 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         ]),
         if (_campaignId != null) ...[
           const SizedBox(height: 16),
-          Text('Campaign: $_campaignId'),
+          const Text('Campaign selected.'),
         ],
         if (_dryRun != null) ...[
           const SizedBox(height: 16),
@@ -471,16 +471,16 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                            'Eligible users: ${_dryRun!['eligibleRecipients'] ?? 0}'),
+                            'Would receive Roth: ${_displayAdminValue(_dryRun!['eligibleRecipients'], fallback: '0 users')}'),
                         Text(
-                            'Excluded users: ${_dryRun!['excludedRecipients'] ?? 0}'),
+                            'Not eligible: ${_displayAdminValue(_dryRun!['excludedRecipients'], fallback: '0 users')}'),
                         Text(
-                            'Estimated issuance: ${_dryRun!['estimatedRothLiability'] ?? 0} Roth'),
+                            'Total Roth to be issued: ${_displayAdminValue(_dryRun!['estimatedRothLiability'], fallback: 'Not available')} Roth'),
                         Text(
-                            'Definition hash: ${_dryRun!['definitionHash'] ?? 'Unavailable'}'),
-                        Text('Dry-run maker: ${_dryRunBy ?? 'Unavailable'}'),
-                        Text('Campaign creator: ${_campaignCreatedBy ?? 'Unavailable'}'),
-                        Text('Independent approver: ${_campaignApprovedBy ?? 'Required before execution'}'),
+                            'Recipient list: Fixed for this preview'),
+                        Text('Preview prepared by: ${_adminActorLabel(_dryRunBy)}'),
+                        Text('Campaign owner: ${_adminActorLabel(_campaignCreatedBy)}'),
+                        Text('Second approval: ${_adminActorLabel(_campaignApprovedBy, fallback: 'Required before Roth can be issued')}'),
                       ]))),
         ],
         if (_message != null) ...[
@@ -503,10 +503,10 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
         for (final grant in _grantHistory)
           ListTile(
             title: Text(
-              '${grant.data()['amountRoth'] ?? 'Amount unavailable'} Roth · ${_grantHistoryStatus(grant.data()['status'])}',
+              '${_displayAdminValue(grant.data()['amountRoth'], fallback: 'Amount not recorded')} Roth · ${_grantHistoryStatus(grant.data()['status'])}',
             ),
             subtitle: Text(
-              'Recipient ${_maskedGrantRecipient(grant.data()['recipientUid'])} · Reason: ${grant.data()['reason'] ?? 'Not provided'} · ${_hasGrantReference(grant.data()['transactionId']) ? 'Grant reference saved' : 'Grant reference pending'}',
+              'Recipient ${_maskedGrantRecipient(grant.data()['recipientUid'])} · Reason: ${_displayAdminValue(grant.data()['reason'], fallback: 'Not recorded')} · ${_hasGrantReference(grant.data()['transactionId']) ? 'Grant reference saved' : 'Grant reference pending'}',
               maxLines: 3,
             ),
             isThreeLine: true,
@@ -548,7 +548,8 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
                 children: snapshot.data!.docs.map((doc) {
               final data = doc.data();
               return ListTile(
-                  title: Text('${data['name'] ?? 'Unnamed campaign'}'),
+                  title: Text(_displayAdminValue(data['name'],
+                      fallback: 'Untitled campaign')),
                   subtitle: Text(
                       '${_grantHistoryStatus(data['status'])} · ${data['estimatedRecipients'] ?? 0} recipients'),
                   onTap: () => setState(() {
@@ -574,15 +575,39 @@ String _grantHistoryStatus(Object? value) {
     'cancelled' => 'Cancelled',
     'draft' => 'Draft',
     'unknown' || '' => 'Status not provided',
-    _ => status.replaceAll('_', ' '),
+    'partially_completed' => 'Partly completed',
+    'processing' => 'Being processed',
+    'awaiting_approval' => 'Awaiting approval',
+    'reconciling' => 'Checking records',
+    _ => 'In progress',
   };
+}
+
+String _displayAdminValue(Object? value, {String fallback = 'Not available'}) {
+  final text = value?.toString().trim() ?? '';
+  if (text.isEmpty ||
+      text.toLowerCase() == 'null' ||
+      text.toLowerCase() == 'undefined') {
+    return fallback;
+  }
+  return text;
 }
 
 String _maskedGrantRecipient(Object? value) {
   final id = value?.toString().trim() ?? '';
   if (id.isEmpty || id == 'null' || id == 'unknown') return 'Not provided';
-  return 'account ending ${id.substring(id.length > 4 ? id.length - 4 : 0)}';
+  return 'account ending ${_accountEnding(id)}';
 }
+
+String _adminActorLabel(Object? value,
+    {String fallback = 'Not available'}) {
+  final text = _displayAdminValue(value, fallback: fallback);
+  if (text == fallback || text.contains('@')) return text;
+  return 'Admin account ending ${_accountEnding(text)}';
+}
+
+String _accountEnding(String value) =>
+    value.substring(value.length > 4 ? value.length - 4 : 0);
 
 bool _hasGrantReference(Object? value) {
   final reference = value?.toString().trim() ?? '';
