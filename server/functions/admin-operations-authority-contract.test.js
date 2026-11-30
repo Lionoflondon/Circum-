@@ -19,6 +19,16 @@ test("campaign match approvals use deterministic, replay-safe identities", () =>
   assert.match(source, /idempotent: true/);
 });
 
+test("IRIS repository mutations are allowlisted, reasoned, and cannot fake bulk edits", () => {
+  assert.match(source, /const IRIS_REPOSITORY_ACTIONS = new Set\(\[\s*"edited", "duplicate_review", "activated", "deactivated"/);
+  assert.match(source, /!IRIS_REPOSITORY_ACTIONS\.has\(action\)/);
+  assert.match(source, /const reason = requireReason\(data, "IRIS repository action"\)/);
+  assert.match(source, /if \(!sourceSnap\.exists && action !== "edited"\)/);
+  assert.match(source, /if \(action === "duplicate_review" && \(await targetRef\.get\(\)\)\.exists\)/);
+  assert.doesNotMatch(source, /action === "bulk_exported"/);
+  assert.match(source, /Unsupported IRIS review status\./);
+});
+
 test("access resolution reports missing roles without granting access or writing admin records", () => {
   assert.match(source, /async function resolveActor\(context, \{allowMissingRole = false, db = getFirestore\(\)\} = \{\}\)/);
   assert.match(source, /if \(!roles\.size && !allowMissingRole\)/);

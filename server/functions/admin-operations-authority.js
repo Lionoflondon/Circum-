@@ -30,6 +30,7 @@ const ADMIN_DATASETS = Object.freeze({
   riderOnboardingEvents: "riders.read", driverPerformanceMetrics: "riders.read",
   websiteVisitors: "analytics.read", irisCanonicalObjects: "deliveries.read",
   irisLearningCases: "deliveries.read", iris_learning_review_candidates: "deliveries.read",
+  irisReferrals: "deliveries.read",
   irisLearningOutliers: "deliveries.read", irisPolicies: "deliveries.read",
   irisEvidence: "deliveries.read", irisReferenceImages: "deliveries.read",
   platformConfig: "*", platformStatus: "dashboard.read", platformNotices: "dashboard.read",
@@ -178,6 +179,17 @@ function operationStatusPatch(status, actor, reason) {
 }
 
 function irisReviewPatch(status, actor, reason) {
+  const allowedStatuses = new Set([
+    "approved", "rejected", "weight_override_review",
+    "category_override_review", "vehicle_override_review",
+    "more_evidence_requested", "evidence_approved", "evidence_rejected",
+    "evidence_archived", "engineering_review", "learning_flagged",
+    "learning_promoted", "learning_rejected", "review_assigned",
+    "duplicate_merge_review", "archived_review_restored", "closed",
+  ]);
+  if (!allowedStatuses.has(status)) {
+    throw new functions.https.HttpsError("invalid-argument", "Unsupported IRIS review status.");
+  }
   const timestamp = FieldValue.serverTimestamp();
   return {
     irisReviewStatus: status,
@@ -427,6 +439,10 @@ const IRIS_REPOSITORY_COLLECTIONS = new Set([
   "irisReferenceImages",
 ]);
 
+const IRIS_REPOSITORY_ACTIONS = new Set([
+  "edited", "duplicate_review", "activated", "deactivated",
+]);
+
 const IRIS_CANDIDATE_COLLECTIONS = new Set([
   "irisLearningCases",
   "iris_learning_review_candidates",
@@ -572,16 +588,24 @@ async function queryAdminPage(data, context) {
   let query = getFirestore().collection(collection)
       .orderBy(FieldPath.documentId())
       .limit(pageSize);
+  if (collection === "irisReferrals" && data.status !== undefined) {
+    if (data.status !== "open") {
+      throw new functions.https.HttpsError("invalid-argument", "Unsupported IRIS referral queue status.");
+    }
+    query = query.where("status", "==", "open");
+  } else if (data.status !== undefined) {
+    throw new functions.https.HttpsError("invalid-argument", "Status filters are not supported for this dataset.");
+  }
   if (cursor) query = query.startAfter(cursor);
   const [snapshot, total] = await Promise.all([
     query.get(),
-    getFirestore().collection(collection).count().get(),
+    data.includeTotal === true ? getFirestore().collection(collection).count().get() : Promise.resolve(null),
   ]);
   return {
     collection,
     records: snapshot.docs.map((doc) => ({id: doc.id, ...doc.data()})),
     nextCursor: snapshot.size === pageSize ? snapshot.docs[snapshot.docs.length - 1].id : null,
-    total: total.data().count,
+    total: total ? total.data().count : null,
     pageSize,
   };
 }
@@ -1283,12 +1307,16 @@ exports.adminUpdateIrisRepositoryRecord = adminCallable(async (data, context) =>
   const id = clean(data.recordId);
   const collection = clean(data.collection || "irisCanonicalObjects");
   const action = lower(data.action);
-  if (!id || !action || !IRIS_REPOSITORY_COLLECTIONS.has(collection)) {
+  const reason = requireReason(data, "IRIS repository action");
+  if (!id || !IRIS_REPOSITORY_ACTIONS.has(action) || !IRIS_REPOSITORY_COLLECTIONS.has(collection)) {
     throw new functions.https.HttpsError("invalid-argument", "IRIS repository record is required.");
   }
   const db = getFirestore();
   const sourceRef = db.collection(collection).doc(id);
   const sourceSnap = await sourceRef.get();
+  if (!sourceSnap.exists && action !== "edited") {
+    throw new functions.https.HttpsError("not-found", "IRIS repository record was not found.");
+  }
   const before = sourceSnap.exists ? sourceSnap.data() : {};
   const requestedPatch = allowedAdminPatch(data.patch, IRIS_REPOSITORY_PATCH_FIELDS);
   const targetId = action === "duplicate_review" ?
@@ -1297,6 +1325,10 @@ exports.adminUpdateIrisRepositoryRecord = adminCallable(async (data, context) =>
   if (!targetId) {
     throw new functions.https.HttpsError("invalid-argument", "IRIS repository target is required.");
   }
+  const targetRef = db.collection(collection).doc(targetId);
+  if (action === "duplicate_review" && (await targetRef.get()).exists) {
+    throw new functions.https.HttpsError("already-exists", "A canonical item with this ID already exists.");
+  }
   const patch = {
     ...requestedPatch,
     adminRepositoryAction: action,
@@ -1304,16 +1336,15 @@ exports.adminUpdateIrisRepositoryRecord = adminCallable(async (data, context) =>
     ...(action === "duplicate_review" ? {duplicatedFrom: id, createdAt: FieldValue.serverTimestamp()} : {}),
     ...(action === "deactivated" ? {status: "deactivated"} : {}),
     ...(action === "activated" ? {status: "active"} : {}),
-    ...(action === "bulk_exported" ? {lastExportedAt: FieldValue.serverTimestamp()} : {}),
     updatedAt: FieldValue.serverTimestamp(),
     updatedBy: actor.label,
   };
-  await db.collection(collection).doc(targetId).set(patch, {merge: true});
+  await targetRef.set(patch, {merge: true});
   await writeAudit(db, actor, {
     actionType: `iris_repository_${action}`,
     recordType: collection,
     recordId: targetId,
-    reason: requireReason(data),
+    reason,
   }, before, patch);
   return {ok: true, recordId: targetId};
 });

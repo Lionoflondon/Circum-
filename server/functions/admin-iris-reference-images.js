@@ -1,9 +1,9 @@
 /* eslint-disable max-len, require-jsdoc */
 const functions = require("firebase-functions/v1");
-const {adminCallable, tokenRoles, hasPermission} = require("./admin-permissions");
+const {adminCallable} = require("./admin-permissions");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
-const {requireAdmin} = require("./admin-auth");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -12,11 +12,11 @@ function text(value) {
   return `${value || ""}`.trim();
 }
 
-function requireIrisAdmin(context) {
-  const token = context.auth && context.auth.token ? context.auth.token : {};
-  if (!hasPermission(tokenRoles(token), "deliveries.manage")) {
-    throw new functions.https.HttpsError("permission-denied", "IRIS administrator access is required.");
-  }
+async function requireIrisAdmin(context) {
+  return resolveAdminActor(context, {
+    permission: "deliveries.manage",
+    message: "IRIS administrator access is required.",
+  });
 }
 
 function identifiers(data) {
@@ -41,8 +41,7 @@ async function signedPreview(storagePath) {
 }
 
 exports.getIrisReferenceImage = adminCallable(async (data, context) => {
-  requireAdmin(context, "IRIS administrator access is required.");
-  requireIrisAdmin(context);
+  await requireIrisAdmin(context);
   const {itemId} = identifiers(data);
   const snapshot = await getFirestore().collection("irisReferenceImages").doc(itemId).get();
   if (!snapshot.exists || snapshot.data().deleted === true) {
@@ -62,8 +61,7 @@ exports.getIrisReferenceImage = adminCallable(async (data, context) => {
 });
 
 exports.finalizeIrisReferenceImage = adminCallable(async (data, context) => {
-  const adminId = requireAdmin(context, "IRIS administrator access is required.");
-  requireIrisAdmin(context);
+  const {uid: adminId} = await requireIrisAdmin(context);
   const {itemId, storagePath} = identifiers(data);
   if (!storagePath) {
     throw new functions.https.HttpsError("invalid-argument", "storagePath is required.");
@@ -123,8 +121,7 @@ exports.finalizeIrisReferenceImage = adminCallable(async (data, context) => {
 });
 
 exports.deleteIrisReferenceImage = adminCallable(async (data, context) => {
-  const adminId = requireAdmin(context, "IRIS administrator access is required.");
-  requireIrisAdmin(context);
+  const {uid: adminId} = await requireIrisAdmin(context);
   const {itemId} = identifiers(data);
   const db = getFirestore();
   const reference = db.collection("irisReferenceImages").doc(itemId);

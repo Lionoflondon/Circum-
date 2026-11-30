@@ -4,7 +4,7 @@ const assert = require("assert");
 const {test} = require("node:test");
 const fs = require("fs");
 const path = require("path");
-const {definitionHash, isEligibleUser, reconcileGrantRecords, MAX_ROTH_PER_USER, MAX_CAMPAIGN_ROTH, MAX_INDIVIDUAL_ROTH} = require("./roth-grant-campaigns");
+const {definitionHash, isEligibleUser, reconcileGrantRecords, assertCampaignApprover, MAX_ROTH_PER_USER, MAX_CAMPAIGN_ROTH, MAX_INDIVIDUAL_ROTH} = require("./roth-grant-campaigns");
 
 const definition = {
   name: "Welcome gift",
@@ -52,7 +52,7 @@ test("individual grant authority is isolated, capped and idempotent by grant ide
   const source = fs.readFileSync(path.join(__dirname, "roth-grant-campaigns.js"), "utf8");
   assert.equal(MAX_INDIVIDUAL_ROTH, 1000000);
   assert.match(source, /exports\.adminGrantRothToUser/);
-  assert.match(source, /requireTrustedRothAdmin/);
+  assert.match(source, /permission: "finance\.manage"/);
   assert.match(source, /rothAdminGrants/);
   assert.match(source, /admin_roth_grant:\$\{grantId\}:\$\{uid\}/);
   assert.match(source, /sourceType: "admin_roth_grant"/);
@@ -60,6 +60,22 @@ test("individual grant authority is isolated, capped and idempotent by grant ide
   assert.doesNotMatch(source, /deliveryRequests/);
   assert.doesNotMatch(source, /stripe/i);
   assert.doesNotMatch(source, /sendNotification|notifyCustomer|dispatch/i);
+});
+
+test("Roth campaign approval requires a different Finance Admin from the creator", () => {
+  assert.doesNotThrow(() => assertCampaignApprover(
+      {createdBy: "maker-1"}, "reviewer-2",
+  ));
+  assert.throws(
+      () => assertCampaignApprover({createdBy: "maker-1"}, "maker-1"),
+      (error) => error.code === "failed-precondition",
+  );
+  assert.throws(
+      () => assertCampaignApprover({dryRunBy: "maker-1"}, "maker-1"),
+      (error) => error.code === "failed-precondition",
+  );
+  const source = fs.readFileSync(path.join(__dirname, "roth-grant-campaigns.js"), "utf8");
+  assert.match(source, /assertCampaignApprover\(campaign, actor\.uid\)/);
 });
 
 test("legacy issuance exports cannot bypass the canonical grant and campaign authorities", () => {
