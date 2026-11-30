@@ -111,8 +111,8 @@ jobs:
             --project=circum-2797c \
             --region=us-central1 \
             --format=export > "$service_config"
-          node scripts/update_admin_access_service_image.js "$service_config" "$image"
-          # Replace the exported service with only its image field changed.
+          node scripts/update_admin_access_service_image.js "$service_config" "$image" "$SOURCE_SHA"
+          # Replace the exported service with only its image and source marker changed.
           gcloud run services replace "$service_config" \
             --project=circum-2797c \
             --region=us-central1 \
