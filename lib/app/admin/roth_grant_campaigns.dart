@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
@@ -20,10 +22,23 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
   final _individualAmount = TextEditingController(text: '10');
   final _individualReason = TextEditingController();
   final _individualReference = TextEditingController();
+  final Map<String, String> _individualGrantIdsBySignature = {};
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> _grantHistory = [];
+  DocumentSnapshot<Map<String, dynamic>>? _grantHistoryCursor;
+  bool _grantHistoryLoading = false;
+  bool _grantHistoryHasMore = true;
+  String? _grantHistoryError;
+  bool _refreshGrantHistoryAfterLoad = false;
   String? _campaignId;
   Map<String, dynamic>? _dryRun;
   bool _busy = false;
   String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadGrantHistory(reset: true);
+  }
 
   @override
   void dispose() {
@@ -35,6 +50,47 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
     _individualReason.dispose();
     _individualReference.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadGrantHistory({bool reset = false}) async {
+    if (_grantHistoryLoading) {
+      if (reset) _refreshGrantHistoryAfterLoad = true;
+      return;
+    }
+    if (!reset && !_grantHistoryHasMore) return;
+    setState(() {
+      _grantHistoryLoading = true;
+      _grantHistoryError = null;
+      if (reset) {
+        _grantHistory.clear();
+        _grantHistoryCursor = null;
+        _grantHistoryHasMore = true;
+      }
+    });
+    try {
+      var query = _db
+          .collection('rothAdminGrants')
+          .orderBy('createdAt', descending: true)
+          .limit(25);
+      final cursor = _grantHistoryCursor;
+      if (cursor != null) query = query.startAfterDocument(cursor);
+      final page = await query.get();
+      if (!mounted) return;
+      setState(() {
+        _grantHistory.addAll(page.docs);
+        if (page.docs.isNotEmpty) _grantHistoryCursor = page.docs.last;
+        _grantHistoryHasMore = page.docs.length == 25;
+      });
+    } on FirebaseException catch (error) {
+      if (mounted) setState(() => _grantHistoryError = error.message);
+    } finally {
+      final refresh = _refreshGrantHistoryAfterLoad;
+      _refreshGrantHistoryAfterLoad = false;
+      if (mounted) {
+        setState(() => _grantHistoryLoading = false);
+        if (refresh) unawaited(_loadGrantHistory(reset: true));
+      }
+    }
   }
 
   Future<Map<String, dynamic>> _call(
@@ -86,6 +142,9 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
           'Individual grants are limited to 1,000,000 Roth.');
       return;
     }
+    final reference = _individualReference.text.trim();
+    final signature =
+        '$uid:${amount.toStringAsFixed(2)}:$reason:$reference';
     final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
@@ -108,19 +167,33 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
       _busy = true;
       _message = null;
     });
-    final grantId = 'admin-${DateTime.now().toUtc().millisecondsSinceEpoch}';
+    final grantId = _individualGrantIdsBySignature.putIfAbsent(
+      signature,
+      () => 'admin_${DateTime.now().toUtc().microsecondsSinceEpoch}',
+    );
     try {
       final result = await _call('adminGrantRothToUser', {
         'grantId': grantId,
         'recipientUid': uid,
         'amountRoth': amount,
         'reason': reason,
-        'reference': _individualReference.text.trim(),
+        'reference': reference,
       });
-      setState(() =>
-          _message = 'Individual grant completed: ${result['transactionId']}.');
+      _individualGrantIdsBySignature.remove(signature);
+      setState(() => _message =
+          'Individual grant completed: ${result['transactionId']}.');
+      await _loadGrantHistory(reset: true);
     } on FirebaseFunctionsException catch (error) {
-      setState(() => _message = error.message ?? 'Individual grant failed.');
+      final message = switch (error.code) {
+        'unauthenticated' =>
+          'Admin sign-in expired. Sign in again. No Roth was credited.',
+        'permission-denied' =>
+          'Your Admin role cannot issue Roth. No Roth was credited.',
+        'already-exists' =>
+          'This request ID is already used for different details. Check the grant history before trying again.',
+        _ => 'Grant result could not be confirmed. Retry with the same details; the same request ID will be reused to prevent a duplicate credit.',
+      };
+      setState(() => _message = message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -362,6 +435,46 @@ class _RothGrantCampaignsModuleState extends State<RothGrantCampaignsModule> {
           Text(_message!,
               style: TextStyle(color: Theme.of(context).colorScheme.primary)),
         ],
+        const SizedBox(height: 28),
+        const Text('Individual grant history',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        if (_grantHistoryError != null)
+          Text('Grant history unavailable: $_grantHistoryError'),
+        if (_grantHistory.isEmpty && _grantHistoryLoading)
+          const LinearProgressIndicator(),
+        if (_grantHistory.isEmpty &&
+            !_grantHistoryLoading &&
+            _grantHistoryError == null)
+          const Text('No individual grants recorded.'),
+        for (final grant in _grantHistory)
+          ListTile(
+            title: Text(
+              '${grant.data()['amountRoth'] ?? 'Amount unavailable'} Roth · ${grant.data()['status'] ?? 'status unknown'}',
+            ),
+            subtitle: Text(
+              'Recipient ${grant.data()['recipientUid'] ?? 'unknown'} · ${grant.data()['reason'] ?? 'No reason recorded'} · transaction ${grant.data()['transactionId'] ?? 'pending'}',
+              maxLines: 3,
+            ),
+            isThreeLine: true,
+          ),
+        if (_grantHistoryHasMore)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _grantHistoryLoading
+                  ? null
+                  : () => _loadGrantHistory(),
+              icon: _grantHistoryLoading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.expand_more),
+              label: const Text('Load more grants'),
+            ),
+          ),
         const SizedBox(height: 28),
         const Text('Recent campaigns',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
