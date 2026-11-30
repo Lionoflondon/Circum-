@@ -1094,6 +1094,14 @@ void main() {
       expect(source, contains("Future<void> _debitRothFromAdminRecord"));
       expect(source, contains('manual_roth_credit_requested'));
       expect(source, contains('Recipient, amount and reason are required.'));
+      expect(source, contains('_rothGrantErrorMessage(error)'));
+      expect(
+        source,
+        contains(
+          'Admin sign-in expired. Sign in again and retry. No Roth was credited.',
+        ),
+      );
+      expect(source, contains('Your Admin role cannot issue Roth. No Roth was credited.'));
     });
 
     test('Admin data bundle starts empty before live loaders resolve', () {
