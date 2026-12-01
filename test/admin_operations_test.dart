@@ -1114,7 +1114,22 @@ void main() {
       expect(source, contains('startAfterDocument(cursor)'));
       expect(source, contains('Load more grants'));
       expect(source, contains('_individualGrantIdsBySignature.putIfAbsent'));
-      expect(source, contains('same request ID will be reused'));
+      expect(source, contains('Retry with the same details'));
+      expect(source, contains('_maskedGrantRecipient(grant.data()[\'recipientUid\'])'));
+      expect(source, contains('Preview recipients'));
+      expect(source, contains('Issue Roth to recipients'));
+      expect(source, contains('No Roth was issued and no balances changed'));
+      expect(source, contains('This changes user balances.'));
+      expect(source, contains('_displayAdminValue'));
+      expect(source, contains('Recipient list: Fixed for this preview'));
+      expect(source, contains('_adminActorLabel'));
+      expect(source, isNot(contains('Definition hash:')));
+      expect(source, isNot(contains("transactionId']}.")));
+      expect(source, isNot(contains('Circum user UID')));
+      expect(source, isNot(contains('Run dry run')));
+      expect(source, isNot(contains('Execute batch')));
+      expect(source, contains("'Grant reference saved'"));
+      expect(source, isNot(contains("transaction \${grant.data()['transactionId']}")));
     });
 
     test('Roth campaigns fit the Admin shared scroll container', () {
@@ -1125,7 +1140,8 @@ void main() {
       expect(source, contains('class RothGrantCampaignsModule'));
       expect(source, contains('return Column('));
       expect(source, isNot(contains('return ListView(')));
-      expect(source, contains('Independent approver:'));
+      expect(source, contains('Second approval:'));
+      expect(source, contains('Required before Roth can be issued'));
       expect(source, contains('_campaignApprovedBy == null'));
     });
 
@@ -1171,8 +1187,14 @@ void main() {
       expect(source, contains('permissions: AdminPermission.values.where(_can).toSet()'));
       expect(source, contains('_hasDatasetPermission(collection, permissions)'));
       expect(source, contains('pageCollections = loadMore'));
-      expect(source, contains("'Load more records'"));
+      expect(source, contains("'Show more items'"));
       expect(source, contains("if (collection == 'irisReferrals') 'status': 'open'"));
+      expect(source, contains("'irisReferrals' => 'Parcel reviews'"));
+      expect(source, contains("if (value == null) return 'Not provided'"));
+      expect(source, contains("'push_token_missing' => 'Push notifications unavailable'"));
+      expect(source, contains("'vehicle_override_review' => 'Vehicle review requested'"));
+      expect(source, contains("'\$value' != 'null'"));
+      expect(source, contains("'Nothing to show here yet.'"));
       expect(source, isNot(contains('Future.wait([\n      _page(')));
     });
 

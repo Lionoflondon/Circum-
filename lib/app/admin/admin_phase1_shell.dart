@@ -269,9 +269,9 @@ class _AdminPhaseOneShellState extends State<AdminPhaseOneShell> {
         );
         final notices = <String>[
           if (repository.failures.isNotEmpty)
-            'Data unavailable for ${repository.failures.join(', ')}. These sections have not been counted as empty.',
+            'Some Admin information could not be loaded (${repository.failures.map(_adminSectionLabel).join(', ')}). Those sections are not being shown as empty.',
           if (repository.denied.isNotEmpty)
-            'Your Admin role cannot view ${repository.denied.join(', ')}.',
+            'Your Admin role does not have access to ${repository.denied.map(_adminSectionLabel).join(', ')}.',
         ];
         _message = notices.isEmpty
             ? 'Admin data refreshed for ${module.label}.'
@@ -5093,7 +5093,7 @@ class _AdminModuleBody extends StatelessWidget {
                   ? const SizedBox(width: 16, height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.expand_more_rounded),
-              label: const Text('Load more records'),
+              label: const Text('Show more items'),
             ),
           ),
       ],
@@ -7423,24 +7423,28 @@ class _IrisExportCentre extends StatelessWidget {
       records: [
         {
           'id': 'operational-summary',
+          'name': 'Operational summary',
           'type': 'CSV/PDF',
           'records': records.length,
           'status': 'available',
         },
         {
           'id': 'accuracy-report',
+          'name': 'Parcel accuracy',
           'type': 'CSV/PDF',
           'records': records.where((item) => _irisConfidence(item) > 0).length,
           'status': 'available',
         },
         {
           'id': 'learning-report',
+          'name': 'Learning data',
           'type': 'CSV',
           'records': records.where(_isLearningCandidate).length,
           'status': 'available',
         },
         {
           'id': 'audit-report',
+          'name': 'Review history',
           'type': 'CSV/PDF',
           'records': _countIrisOverrides(auditLogs),
           'status': 'available',
@@ -7450,7 +7454,7 @@ class _IrisExportCentre extends StatelessWidget {
       fields: const [],
       columns: const ['Export', 'Format', 'Records', 'Status'],
       row: (record) => [
-        '${record['id']}',
+        '${record['name']}',
         '${record['type']}',
         '${record['records']}',
         '${record['status']}',
@@ -18719,6 +18723,58 @@ String _governanceLabel(Map<String, dynamic> record) {
   return '${record['displayId'] ?? record['publicId'] ?? record['id'] ?? record['requestId'] ?? record['uid'] ?? 'Record'}';
 }
 
+String _adminSectionLabel(String name) => switch (name) {
+  'irisReferrals' => 'Parcel reviews',
+  'irisEvidence' || 'irisReferenceImages' => 'Parcel evidence',
+  'deliveries' => 'Delivery information',
+  'payments' => 'Payment information',
+  'notificationHistory' => 'Notification history',
+  'auditLogs' => 'Audit history',
+  'irisCandidates' => 'Parcel review candidates',
+  'irisRepository' => 'Parcel library',
+  'irisLearning' => 'Parcel learning data',
+  'irisOverrides' => 'Parcel review changes',
+  'businessInvoices' => 'Business invoices',
+  'driverPerformanceMetrics' => 'Rider performance',
+  _ => name
+      .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (match) => '${match[1]} ${match[2]}')
+      .replaceAll('_', ' ')
+      .toLowerCase(),
+};
+
+String _adminDisplayValue(Object? value) {
+  if (value == null) return 'Not provided';
+  final text = value.toString().trim();
+  if (text.isEmpty || text == 'null') return 'Not provided';
+  if (value is bool) return value ? 'Yes' : 'No';
+  return switch (text) {
+    'push_token_missing' => 'Push notifications unavailable',
+    'vehicle_override_review' => 'Vehicle review requested',
+    'weight_override_review' => 'Weight review requested',
+    'category_override_review' => 'Category review requested',
+    'iris_review_override' => 'Override review',
+    'learning_flagged' => 'Flagged for learning',
+    'more_evidence_requested' => 'More evidence requested',
+    'unknown' => 'Not available',
+    'available' => 'Ready',
+    'persisted' => 'Saved',
+    'queued' => 'Waiting to send',
+    'sent' => 'Sent',
+    'failed' => 'Failed',
+    'delivered' => 'Delivered',
+    'pending' => 'In progress',
+    'open' => 'Open',
+    'resolved' => 'Resolved',
+    'cancelled' => 'Cancelled',
+    'active' => 'Active',
+    'inactive' => 'Inactive',
+    'completed' => 'Completed',
+    _ => RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(text)
+        ? text.replaceAll('_', ' ')
+        : text,
+  };
+}
+
 bool _containsGovernanceSignal(
   Map<String, dynamic> record,
   List<String> signals,
@@ -18774,7 +18830,7 @@ class _RecordModule extends StatelessWidget {
                     ),
                   ),
                 ),
-                _StatusPill(label: '${filtered.length} records'),
+                _StatusPill(label: '${filtered.length} items'),
               ],
             ),
             const SizedBox(height: 4),
@@ -18786,7 +18842,7 @@ class _RecordModule extends StatelessWidget {
             if (filtered.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 22),
-                child: _EmptyState('No records found.'),
+                child: _EmptyState('Nothing to show here yet.'),
               )
             else
               SingleChildScrollView(
@@ -18819,7 +18875,7 @@ class _RecordModule extends StatelessWidget {
                                   maxWidth: 280,
                                 ),
                                 child: Text(
-                                  value,
+                                  _adminDisplayValue(value),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -22063,12 +22119,14 @@ bool _needsEnhancedCustodyReview(Map<String, dynamic> delivery) {
 }
 
 String _enhancedCustodyStatus(Map<String, dynamic> delivery) {
-  final values = [
+  final values = <Object?>[
     delivery['vanguardCustodyReviewStatus'],
     delivery['custodyIntegrityStatus'],
     delivery['chainOfCustodyStatus'],
     delivery['enhancedCustodyStatus'],
-  ].where((value) => '$value'.trim().isNotEmpty).toList();
+  ].where((value) => value != null && '$value'.trim().isNotEmpty && '$value' != 'null')
+      .map(_adminDisplayValue)
+      .toList(growable: false);
   return values.isEmpty ? 'Review not opened' : values.join(' / ');
 }
 
