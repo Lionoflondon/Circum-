@@ -2,7 +2,6 @@
 "use strict";
 
 const http = require("node:http");
-const crypto = require("node:crypto");
 const functions = require("firebase-functions/v1");
 const accountClosure = require("./account-closure");
 const {initializeApp, getApps} = require("firebase-admin/app");
@@ -17,6 +16,7 @@ const senderFinance = require("./sender-finance");
 const senderNotificationState = require("./sender-notification-state");
 const riderAccount = require("./rider-account");
 const rothLedger = require("./roth-ledger");
+const {createFirestoreRateLimiter} = require("./distributed-rate-limiter");
 
 const {createPasswordRecoveryHandler} = require("./password-recovery");
 
@@ -105,38 +105,13 @@ function createRateLimiter(options = {}) {
   };
 }
 
-function createFirestoreRateLimiter({db, now = Date.now, limit = MAX_REQUESTS_PER_WINDOW, windowMs = WINDOW_MS} = {}) {
-  if (!db || typeof db.runTransaction !== "function") throw new TypeError("A Firestore database is required.");
-  return async (key) => {
-    const timestamp = now();
-    const id = crypto.createHash("sha256").update(String(key)).digest("hex");
-    const ref = db.collection("accountRequestRateLimits").doc(id);
-    return db.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(ref);
-      const record = snapshot.exists ? snapshot.data() || {} : {};
-      const startedAt = Number(record.windowStartedAtMillis);
-      const count = Number(record.count);
-      const sameWindow = Number.isSafeInteger(startedAt) &&
-        timestamp >= startedAt && timestamp - startedAt < windowMs &&
-        Number.isSafeInteger(count) && count >= 0;
-      if (sameWindow && count >= limit) return false;
-      transaction.set(ref, {
-        windowStartedAtMillis: sameWindow ? startedAt : timestamp,
-        count: sameWindow ? count + 1 : 1,
-        expiresAtMillis: timestamp + (windowMs * 2),
-      });
-      return true;
-    });
-  };
-}
-
 function productionDependencies() {
   if (!getApps().length) initializeApp();
   const db = getFirestore();
   const runtimeConfig = resolveStripeRuntimeConfig({});
   const stripe = require("stripe")(runtimeConfig.secretKey, {timeout: 8000, maxNetworkRetries: 1});
   return {
-    allowRequest: createFirestoreRateLimiter({db}),
+    allowRequest: createFirestoreRateLimiter({db, limit: MAX_REQUESTS_PER_WINDOW, windowMs: WINDOW_MS, collection: "accountRequestRateLimits"}),
     verifyIdToken: (token) => getAuth().verifyIdToken(token, true),
     verifyAppCheck: (token) => getAppCheck().verifyToken(token),
     operations: {

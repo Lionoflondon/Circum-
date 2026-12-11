@@ -6,6 +6,7 @@ const {initializeApp, getApps} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
 const {getAppCheck} = require("firebase-admin/app-check");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+const {createFirestoreRateLimiter} = require("./distributed-rate-limiter");
 const {classifyIris, customerSafeIris} = require("./iris-core");
 const {loadLearningExamples} = require("./iris")._private;
 const {buildPhotoAnalysis, decodeBase64Image, detectImageType} = require("./iris-photo-analysis")._private;
@@ -54,7 +55,13 @@ function createHandlers({db = getFirestore(), examples = loadLearningExamples} =
 
 function productionDependencies() {
   if (!getApps().length) initializeApp();
-  return {verifyIdToken: (token) => getAuth().verifyIdToken(token, true), verifyAppCheck: (token) => getAppCheck().verifyToken(token), handlers: createHandlers()};
+  const db = getFirestore();
+  return {
+    allowRequest: createFirestoreRateLimiter({db, limit: 30, windowMs: 60000, collection: "irisRequestRateLimits"}),
+    verifyIdToken: (token) => getAuth().verifyIdToken(token, true),
+    verifyAppCheck: (token) => getAppCheck().verifyToken(token),
+    handlers: createHandlers(),
+  };
 }
 
 function writeJson(response, status, body) {
@@ -72,7 +79,9 @@ function createRateLimiter({now = Date.now, limit = 30} = {}) {
   };
 }
 
-function createServer({dependenciesFactory = productionDependencies, allowRequest = createRateLimiter(), env = process.env} = {}) {
+function createServer({dependenciesFactory = productionDependencies, allowRequest: configuredAllowRequest = null, env = process.env} = {}) {
+  const localTestLimiter = createRateLimiter();
+  let allowRequest = configuredAllowRequest;
   let dependencies;
   return http.createServer((request, response) => {
     if (request.method === "GET" && ["/health", "/healthz"].includes(request.url)) return writeJson(response, 200, {status: "ok", source: process.env.CIRCUM_SOURCE_SHA || "unknown", operations: [...ROUTES]});
@@ -95,12 +104,13 @@ function createServer({dependenciesFactory = productionDependencies, allowReques
         const appCheckToken = String(request.headers["x-firebase-appcheck"] || "").trim();
         if (!appCheckToken && route !== "analyseParcelPhotoForIrisLegacy") throw error("failed-precondition", "Circum security verification is required.");
         if (!dependencies) dependencies = dependenciesFactory();
+        if (!allowRequest) allowRequest = dependencies.allowRequest || localTestLimiter;
         const [decoded] = await Promise.all([dependencies.verifyIdToken(authMatch[1]), appCheckToken ? dependencies.verifyAppCheck(appCheckToken) : null]);
         const uid = decoded && (decoded.uid || decoded.sub);
         if (!uid) throw error("unauthenticated", "Invalid authentication token.");
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
         if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) throw error("invalid-argument", "Callable request must contain data.");
-        if (!allowRequest(uid)) throw error("resource-exhausted", "Too many IRIS requests. Try again shortly.");
+        if (!await allowRequest(uid)) throw error("resource-exhausted", "Too many IRIS requests. Try again shortly.");
         const qaFaultMode = route === "analyseParcelPhotoForIrisLegacy" ? null : qaFaultModeFor({data: body.data, uid, env});
         if (qaFaultMode === "unavailable") throw error("unavailable", "QA fault injection requested.");
         if (qaFaultMode === "rate_limit") throw error("resource-exhausted", "QA fault injection requested.");

@@ -6,7 +6,9 @@ const http = require("node:http");
 const {initializeApp, getApps} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
 const {getAppCheck} = require("firebase-admin/app-check");
+const {getFirestore} = require("firebase-admin/firestore");
 const senderBooking = require("./sender-booking");
+const {createFirestoreRateLimiter} = require("./distributed-rate-limiter");
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_REQUESTS_PER_WINDOW = 120;
@@ -72,7 +74,9 @@ function createRateLimiter({now = Date.now, limit = MAX_REQUESTS_PER_WINDOW} = {
 
 function productionDependencies() {
   if (!getApps().length) initializeApp();
+  const db = getFirestore();
   return {
+    allowRequest: createFirestoreRateLimiter({db, limit: MAX_REQUESTS_PER_WINDOW, windowMs: WINDOW_MS, collection: "senderQuoteRequestRateLimits"}),
     verifyIdToken: (token) => getAuth().verifyIdToken(token, true),
     verifyAppCheck: (token) => getAppCheck().verifyToken(token),
     operations: OPERATIONS,
@@ -102,7 +106,9 @@ function statusFor(code) {
   return 500;
 }
 
-function createServer({dependenciesFactory = productionDependencies, allowRequest = createRateLimiter(), now = Date.now} = {}) {
+function createServer({dependenciesFactory = productionDependencies, allowRequest: configuredAllowRequest = null, now = Date.now} = {}) {
+  const localTestLimiter = createRateLimiter({now});
+  let allowRequest = configuredAllowRequest;
   let dependencies;
   return http.createServer((request, response) => {
     if (request.method === "GET" && ["/health", "/healthz"].includes(request.url)) {
@@ -135,6 +141,7 @@ function createServer({dependenciesFactory = productionDependencies, allowReques
         payload = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
         requestCorrelation = correlationId(request, payload);
         if (!dependencies) dependencies = dependenciesFactory();
+        if (!allowRequest) allowRequest = dependencies.allowRequest || localTestLimiter;
         const idToken = bearer(request);
         if (!idToken) throw callableError("unauthenticated", "Sign in to continue.");
         const appCheckToken = String(request.headers["x-firebase-appcheck"] || "").trim();
@@ -162,7 +169,7 @@ function createServer({dependenciesFactory = productionDependencies, allowReques
         }
         const uid = decoded && (decoded.uid || decoded.sub);
         if (!uid) throw callableError("unauthenticated", "Invalid authentication token.");
-        if (!allowRequest(`${uid}:${name}`)) throw callableError("resource-exhausted", "Quote service is busy. Try again shortly.");
+        if (!await allowRequest(`${uid}:${name}`)) throw callableError("resource-exhausted", "Quote service is busy. Try again shortly.");
         if (!payload.data || typeof payload.data !== "object" || Array.isArray(payload.data)) {
           throw callableError("invalid-argument", "Callable request must contain data.");
         }
