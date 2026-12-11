@@ -25,13 +25,10 @@ async function resolveAdminActor(context, {
   // A revocation in Firestore must override claims already minted into an
   // ID token. Otherwise an inactive account remains privileged until token
   // expiry (or longer if a client keeps refreshing a stale custom claim).
-  const revoked = records.some((record) =>
-    ["inactive", "disabled", "deactivated", "suspended"].includes(
-        `${record.status || "active"}`.trim().toLowerCase(),
-    ),
-  );
+  const revoked = records.some((record) => record.status != null &&
+    `${record.status}`.trim().toLowerCase() !== "active");
   const docRoles = records
-      .filter((record) => !revoked && `${record.status || "active"}`.trim().toLowerCase() !== "inactive")
+      .filter(() => !revoked)
       .flatMap((record) => [
         record.role,
         record.adminRole,

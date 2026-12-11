@@ -78,6 +78,17 @@ test("inactive Admin records do not supply permissions", async () => {
   );
 });
 
+test("unknown or pending Admin record status fails closed against token claims", async () => {
+  for (const status of ["pending", "disabled", "unexpected"]) {
+    await assert.rejects(
+        resolveAdminActor(context({role: "super_admin"}, "ops-1"), {
+          db: fakeDb({"adminUsers/ops-1": {role: "operations_admin", status}}),
+        }),
+        (error) => error.code === "permission-denied",
+    );
+  }
+});
+
 test("an active Admin record overrides stale elevated token claims after a role downgrade", async () => {
   const db = fakeDb({
     "adminUsers/admin-1": {role: "support_agent", status: "active"},
