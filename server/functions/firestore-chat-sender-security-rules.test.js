@@ -81,6 +81,9 @@ test("backend-created chats remain readable only by participants or admins", asy
 
   const senderDb = testEnv.authenticatedContext("sender-a").firestore();
   const riderDb = testEnv.authenticatedContext("rider-b").firestore();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "adminUsers/admin-user"), {status: "active", role: "support_agent"});
+  });
   const adminDb = testEnv.authenticatedContext("admin-user", {roles: ["support_agent"]}).firestore();
   const strangerDb = testEnv.authenticatedContext("stranger").firestore();
   const anonDb = testEnv.unauthenticatedContext().firestore();

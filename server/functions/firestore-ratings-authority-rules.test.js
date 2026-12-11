@@ -102,6 +102,7 @@ test("all delivery categories publish only safe rating context and support moder
     await assertFails(getDoc(doc(env.authenticatedContext("rider").firestore(), `ratingPrivateFeedback/${id}`)));
   }
   const id = "category-0";
+  await db.doc("adminUsers/moderator").set({status: "active", role: "support_agent"});
   const admin = {auth: {uid: "moderator", token: {role: "support_agent"}}};
   await ratings._test.reportRating({ratingId: id, reason: "Privacy violation", action: "hide"}, admin);
   assert.equal((await db.doc(`publishedDriverRatings/${id}`).get()).data().feedbackText, "");
@@ -137,6 +138,7 @@ test("legacy feedback is republished only after canonical validation and remains
   assert.equal(published.feedbackText, "Careful delivery.");
   assert.equal(JSON.stringify(published).includes("PRIVATE"), false);
   assert.equal((await ratings._test.repairRiderRatingFeedback({}, context(riderId))).published, 0);
+  await db.doc("adminUsers/support").set({status: "active", role: "support_agent"});
   await ratings._test.reportRating({ratingId: "legacy-original", reason: "Private information", action: "hide"}, {auth: {uid: "support", token: {role: "support_agent"}}});
   assert.equal((await db.doc("publishedDriverRatings/legacy-delivery").get()).data().feedbackText, "");
 });

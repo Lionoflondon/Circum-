@@ -54,6 +54,7 @@ test("existing owner, business and assigned-rider reads remain intact and cross-
 });
 
 test("Operations Admin can read Health+ but all client writes remain backend-only", async () => {
+  await db.doc("adminUsers/admin").set({status: "active", role: "operations_admin"});
   const admin = env.authenticatedContext("admin", {adminRole: "operations_admin"}).firestore();
   for (const collection of collections) {
     await assertSucceeds(getDoc(doc(admin, collection, "existing")));

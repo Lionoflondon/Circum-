@@ -77,6 +77,9 @@ test("backend can create an event and Admin can read it", async () => {
         },
     ));
   });
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "adminUsers/admin"), {status: "active", role: "operations_admin"});
+  });
   const adminDb = testEnv.authenticatedContext("admin", {
     role: "operations_admin",
   }).firestore();

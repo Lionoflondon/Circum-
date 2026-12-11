@@ -41,6 +41,7 @@ test("notification recipients and admins read privately while writes remain back
   }
   await assertFails(setDoc(doc(client("owner"), "notifications/new"), {recipientId: "owner", title: "Forged"}));
   await assertFails(deleteDoc(doc(client("owner"), path)));
+  await db.doc("adminUsers/admin").set({status: "active", role: "operations_admin"});
   await assertSucceeds(getDoc(doc(client("admin", "operations_admin"), path)));
   await assertFails(updateDoc(doc(client("admin", "operations_admin"), path), {title: "Admin edit"}));
   await assertFails(setDoc(doc(client("admin", "operations_admin"), "notifications/admin-authored"), {recipientId: "owner"}));

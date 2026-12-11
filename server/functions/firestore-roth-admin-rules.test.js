@@ -27,12 +27,18 @@ after(async () => {
 });
 
 test("finance admins can read Roth campaign and individual grant history", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "adminUsers/finance-1"), {status: "active", role: "finance_admin"});
+  });
   const db = env.authenticatedContext("finance-1", {role: "finance_admin"}).firestore();
   assert.equal((await assertSucceeds(getDocs(collection(db, "rothGrantCampaigns")))).size, 1);
   assert.equal((await assertSucceeds(getDocs(collection(db, "rothAdminGrants")))).size, 1);
 });
 
 test("finance admins can page through Roth grant timestamps without skips or duplicates", async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "adminUsers/finance-pagination-fixture"), {status: "active", role: "finance_admin"});
+  });
   const db = env.authenticatedContext("finance-pagination-fixture", {role: "finance_admin"}).firestore();
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (context) => {
