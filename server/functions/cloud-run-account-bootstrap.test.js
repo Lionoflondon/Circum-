@@ -89,7 +89,7 @@ function inMemoryTransactionalDb() {
 
 test("Firestore rate limiter atomically allows only the configured number of concurrent requests", async () => {
   const db = inMemoryTransactionalDb();
-  const limiter = createFirestoreRateLimiter({db, now: () => 1000, limit: 5, windowMs: 60_000});
+  const limiter = createFirestoreRateLimiter({db, now: () => 1000, limit: 5, windowMs: 60000});
   const results = await Promise.all(Array.from({length: 20}, () => limiter("uid-1:operation")));
   assert.equal(results.filter(Boolean).length, 5);
   assert.equal([...db.records.values()][0].count, 5);
@@ -99,7 +99,7 @@ test("Firestore rate limiter atomically allows only the configured number of con
 test("Firestore rate limiter resets expired or invalid windows", async () => {
   const db = inMemoryTransactionalDb();
   let now = 1000;
-  const limiter = createFirestoreRateLimiter({db, now: () => now, limit: 1, windowMs: 60_000});
+  const limiter = createFirestoreRateLimiter({db, now: () => now, limit: 1, windowMs: 60000});
   assert.equal(await limiter("uid-1:operation"), true);
   assert.equal(await limiter("uid-1:operation"), false);
   now = 61_000;
