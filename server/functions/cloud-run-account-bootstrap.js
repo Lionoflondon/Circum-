@@ -2,9 +2,11 @@
 "use strict";
 
 const http = require("node:http");
+const crypto = require("node:crypto");
 const functions = require("firebase-functions/v1");
 const accountClosure = require("./account-closure");
 const {initializeApp, getApps} = require("firebase-admin/app");
+const {getFirestore} = require("firebase-admin/firestore");
 const {getAppCheck} = require("firebase-admin/app-check");
 const {getAuth} = require("firebase-admin/auth");
 const {resolveStripeRuntimeConfig} = require("./stripe-config");
@@ -103,11 +105,38 @@ function createRateLimiter(options = {}) {
   };
 }
 
+function createFirestoreRateLimiter({db, now = Date.now, limit = MAX_REQUESTS_PER_WINDOW, windowMs = WINDOW_MS} = {}) {
+  if (!db || typeof db.runTransaction !== "function") throw new TypeError("A Firestore database is required.");
+  return async (key) => {
+    const timestamp = now();
+    const id = crypto.createHash("sha256").update(String(key)).digest("hex");
+    const ref = db.collection("accountRequestRateLimits").doc(id);
+    return db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const record = snapshot.exists ? snapshot.data() || {} : {};
+      const startedAt = Number(record.windowStartedAtMillis);
+      const count = Number(record.count);
+      const sameWindow = Number.isSafeInteger(startedAt) &&
+        timestamp >= startedAt && timestamp - startedAt < windowMs &&
+        Number.isSafeInteger(count) && count >= 0;
+      if (sameWindow && count >= limit) return false;
+      transaction.set(ref, {
+        windowStartedAtMillis: sameWindow ? startedAt : timestamp,
+        count: sameWindow ? count + 1 : 1,
+        expiresAtMillis: timestamp + (windowMs * 2),
+      });
+      return true;
+    });
+  };
+}
+
 function productionDependencies() {
   if (!getApps().length) initializeApp();
+  const db = getFirestore();
   const runtimeConfig = resolveStripeRuntimeConfig({});
   const stripe = require("stripe")(runtimeConfig.secretKey, {timeout: 8000, maxNetworkRetries: 1});
   return {
+    allowRequest: createFirestoreRateLimiter({db}),
     verifyIdToken: (token) => getAuth().verifyIdToken(token, true),
     verifyAppCheck: (token) => getAppCheck().verifyToken(token),
     operations: {
@@ -137,7 +166,8 @@ function writeJson(response, status, body) {
 
 function createServer(options = {}) {
   const dependenciesFactory = options.dependenciesFactory || productionDependencies;
-  const allowRequest = options.allowRequest || createRateLimiter();
+  const localTestLimiter = createRateLimiter();
+  let allowRequest = options.allowRequest || null;
   let dependencies;
   return http.createServer((request, response) => {
     if (request.method === "GET" && ["/health", "/healthz"].includes(request.url)) {
@@ -167,6 +197,7 @@ function createServer(options = {}) {
       if (size > MAX_BODY_BYTES) return writeJson(response, 413, {error: {status: "INVALID_ARGUMENT", message: "Request too large."}});
       try {
         if (!dependencies) dependencies = dependenciesFactory();
+        if (!allowRequest) allowRequest = dependencies.allowRequest || localTestLimiter;
         const operation = dependencies.operations[name];
         const idToken = bearer(request);
         // Only recovery is signed-out. All existing account operations retain Auth.
@@ -192,7 +223,7 @@ function createServer(options = {}) {
             throw callableError("unauthenticated", "Sign in to continue.");
           }
         }
-        if (!allowRequest(`${uid || app.appId}:${name}`)) throw callableError("resource-exhausted", "Too many account requests. Try again shortly.");
+        if (!await allowRequest(`${uid || app.appId}:${name}`)) throw callableError("resource-exhausted", "Too many account requests. Try again shortly.");
         const payload = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
         // Firebase's installed callable SDK sends data:null for call() with no arguments.
         const data = payload && payload.data;
@@ -237,4 +268,4 @@ function createServer(options = {}) {
 
 if (require.main === module) createServer().listen(Number(process.env.PORT || 8080), "0.0.0.0");
 
-module.exports = {createRateLimiter, createServer, productionDependencies, routeName, MAX_BODY_BYTES};
+module.exports = {createFirestoreRateLimiter, createRateLimiter, createServer, productionDependencies, routeName, MAX_BODY_BYTES};

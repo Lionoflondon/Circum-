@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {once} = require("node:events");
 const fs = require("node:fs");
-const {createServer, routeName} = require("./cloud-run-account-bootstrap");
+const {createFirestoreRateLimiter, createServer, routeName} = require("./cloud-run-account-bootstrap");
 
 async function withServer(dependenciesFactory, run) {
   const server = createServer({dependenciesFactory});
@@ -57,6 +57,62 @@ function dependencies(overrides = {}) {
     }),
   };
 }
+
+function inMemoryTransactionalDb() {
+  const records = new Map();
+  let tail = Promise.resolve();
+  return {
+    records,
+    collection(name) {
+      return {
+        doc(id) {
+          return {name, id};
+        },
+      };
+    },
+    async runTransaction(callback) {
+      const previous = tail;
+      let release;
+      tail = new Promise((resolve) => { release = resolve; });
+      await previous;
+      try {
+        return await callback({
+          get: async (ref) => ({exists: records.has(ref.id), data: () => records.get(ref.id)}),
+          set: (ref, value) => records.set(ref.id, value),
+        });
+      } finally {
+        release();
+      }
+    },
+  };
+}
+
+test("Firestore rate limiter atomically allows only the configured number of concurrent requests", async () => {
+  const db = inMemoryTransactionalDb();
+  const limiter = createFirestoreRateLimiter({db, now: () => 1000, limit: 5, windowMs: 60_000});
+  const results = await Promise.all(Array.from({length: 20}, () => limiter("uid-1:operation")));
+  assert.equal(results.filter(Boolean).length, 5);
+  assert.equal([...db.records.values()][0].count, 5);
+  assert.match([...db.records.keys()][0], /^[a-f0-9]{64}$/);
+});
+
+test("Firestore rate limiter resets expired or invalid windows", async () => {
+  const db = inMemoryTransactionalDb();
+  let now = 1000;
+  const limiter = createFirestoreRateLimiter({db, now: () => now, limit: 1, windowMs: 60_000});
+  assert.equal(await limiter("uid-1:operation"), true);
+  assert.equal(await limiter("uid-1:operation"), false);
+  now = 61_000;
+  assert.equal(await limiter("uid-1:operation"), true);
+  assert.equal([...db.records.values()][0].count, 1);
+});
+
+test("Firestore rate limiter propagates storage errors so request handling fails closed", async () => {
+  const limiter = createFirestoreRateLimiter({
+    db: {collection: () => ({doc: () => ({})}), runTransaction: async () => { throw new Error("storage unavailable"); }},
+  });
+  await assert.rejects(limiter("uid-1:operation"), /storage unavailable/);
+});
 
 test("routes only the supported account operations", () => {
   assert.equal(routeName("/ensureSenderAccount"), "ensureSenderAccount");
