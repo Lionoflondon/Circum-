@@ -98,6 +98,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "chats",
         "deliveryRequests",
         "irisPrivate",
@@ -314,6 +315,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "history",
         "irisPrivate",
@@ -538,6 +540,7 @@
       ],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "businessAuditLogs",
         "businessCheckoutReservations",
@@ -581,6 +584,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "consentEvents",
         "mailchimpEvents",
         "newsletterAnalyticsEvents"
@@ -611,6 +615,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "businessInvoices",
         "chats",
@@ -660,6 +665,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "recipients",
         "rothAdminGrants",
         "rothGrantCampaigns",
@@ -694,6 +700,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "consentEvents",
         "mailchimpEvents",
         "newsletterAnalyticsEvents"
@@ -775,6 +782,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "riderEarnings",
         "riderEarningsReconciliations",
         "riderProfiles",
@@ -1054,6 +1062,7 @@
       "appCheckRequired": false,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "notifications",
         "riderAuthorityAudit",
         "riderDocuments",
@@ -1267,6 +1276,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "consentEvents",
         "mailchimpEvents",
         "newsletterAnalyticsEvents"
@@ -2203,6 +2213,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "history",
         "irisPrivate",
@@ -2305,6 +2316,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "recipients",
         "rothAdminGrants",
         "rothGrantCampaigns",
@@ -2407,6 +2419,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "deliveryRequests",
         "platformStats",
@@ -2443,6 +2456,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "deliveryRequests",
         "platformStats",
@@ -2479,6 +2493,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "deliveryRequests",
         "platformStats",
@@ -2515,6 +2530,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "deliveryRequests",
         "platformStats",
@@ -2551,7 +2567,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -2581,6 +2599,7 @@
         "STRIPE_SECRET_KEY"
       ],
       "firestoreCollections": [
+        "adminUsers",
         "deliveryAdjustments",
         "deliveryRequests"
       ],
@@ -2616,6 +2635,7 @@
       ],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "businessAuditLogs",
         "businessCheckoutReservations",
@@ -2740,7 +2760,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -2799,6 +2821,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "recipients",
         "rothAdminGrants",
         "rothGrantCampaigns",
@@ -3251,6 +3274,7 @@
       ],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "businessAuditLogs",
         "businessCheckoutReservations",
@@ -3299,6 +3323,7 @@
       ],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "businessAuditLogs",
         "businessCheckoutReservations",
@@ -3343,6 +3368,7 @@
         "STRIPE_SECRET_KEY"
       ],
       "firestoreCollections": [
+        "adminUsers",
         "deliveryAdjustments",
         "deliveryRequests"
       ],
@@ -3425,7 +3451,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -3710,6 +3738,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "recipients",
         "rothAdminGrants",
         "rothGrantCampaigns",
@@ -4152,6 +4181,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "irisReferenceImages"
       ],
       "externalProviders": [],
@@ -4327,6 +4357,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "recipients",
         "rothAdminGrants",
         "rothGrantCampaigns",
@@ -4360,7 +4391,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -4626,6 +4659,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "recipients",
         "rothAdminGrants",
         "rothGrantCampaigns",
@@ -4801,6 +4835,7 @@
         "STRIPE_SECRET_KEY"
       ],
       "firestoreCollections": [
+        "adminUsers",
         "deliveryAdjustments",
         "deliveryRequests"
       ],
@@ -4929,6 +4964,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "irisReferenceImages"
       ],
       "externalProviders": [],
@@ -5107,7 +5143,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -5137,7 +5175,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -5297,6 +5337,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "irisReferenceImages"
       ],
       "externalProviders": [],
@@ -5357,6 +5398,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "consentEvents",
         "mailchimpEvents",
         "newsletterAnalyticsEvents"
@@ -5396,6 +5438,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -5436,6 +5479,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "riderEarnings",
         "riderEarningsReconciliations",
         "riderProfiles",
@@ -5576,7 +5620,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -5817,7 +5863,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -5925,6 +5973,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "deliveryRequests",
         "platformStats",
@@ -6088,6 +6137,7 @@
       ],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "businessAuditLogs",
         "businessCheckoutReservations",
@@ -6311,6 +6361,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -7430,6 +7481,7 @@
       ],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "businessAuditLogs",
         "businessCheckoutReservations",
@@ -7617,6 +7669,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "recipients",
         "rothAdminGrants",
         "rothGrantCampaigns",
@@ -7648,6 +7701,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "riderOperationalAudit",
         "riderPresence",
@@ -7867,7 +7921,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -7975,6 +8031,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "consentEvents",
         "mailchimpEvents",
         "newsletterAnalyticsEvents"
@@ -8230,6 +8287,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "deliveryTips",
         "driverPerformanceMetrics",
@@ -8321,6 +8379,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "deliveryTips",
         "driverPerformanceMetrics",
@@ -8366,6 +8425,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -8402,6 +8462,7 @@
         "STRIPE_SECRET_KEY"
       ],
       "firestoreCollections": [
+        "adminUsers",
         "deliveryAdjustments",
         "deliveryRequests"
       ],
@@ -8436,6 +8497,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "deliveryTips",
         "driverPerformanceMetrics",
@@ -8572,7 +8634,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -8966,6 +9030,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "riderOperationalAudit",
         "riderPresence",
@@ -9041,7 +9106,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -9114,6 +9181,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -9193,6 +9261,7 @@
         "STRIPE_SECRET_KEY"
       ],
       "firestoreCollections": [
+        "adminUsers",
         "deliveryAdjustments",
         "deliveryRequests"
       ],
@@ -9248,6 +9317,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "businessAccounts",
         "deliveryRequests",
         "platformStats",
@@ -9533,6 +9603,7 @@
       "appCheckRequired": false,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "riderEarnings",
         "riderEarningsReconciliations",
         "riderProfiles",
@@ -9667,6 +9738,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -9706,6 +9778,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -9766,6 +9839,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "dispatchInspections",
         "irisPrivate",
@@ -9832,6 +9906,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -9903,6 +9978,7 @@
       "appCheckRequired": false,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "founderRiderAccessAudit"
       ],
       "externalProviders": [],
@@ -9996,6 +10072,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -10028,7 +10105,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -10084,6 +10163,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "deliveryTips",
         "driverPerformanceMetrics",
@@ -10135,6 +10215,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "deliveryRequests",
         "deliveryTips",
         "driverPerformanceMetrics",
@@ -10228,6 +10309,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "consentEvents",
         "mailchimpEvents",
         "newsletterAnalyticsEvents"
@@ -10343,6 +10425,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
@@ -10443,6 +10526,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "consentEvents",
         "mailchimpEvents",
         "newsletterAnalyticsEvents"
@@ -10766,7 +10850,9 @@
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET"
       ],
-      "firestoreCollections": [],
+      "firestoreCollections": [
+        "adminUsers"
+      ],
       "externalProviders": [
         "Stripe"
       ],
@@ -10800,6 +10886,7 @@
       "appCheckRequired": true,
       "secrets": [],
       "firestoreCollections": [
+        "adminUsers",
         "consentEvents",
         "mailchimpEvents",
         "newsletterAnalyticsEvents"
@@ -11360,6 +11447,7 @@
       "secrets": [],
       "firestoreCollections": [
         "adminAuditLogs",
+        "adminUsers",
         "chats",
         "messageReports",
         "messages",
