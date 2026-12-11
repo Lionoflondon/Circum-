@@ -472,7 +472,7 @@ async function payBusinessInvoiceAtomically({
 }
 
 exports.adminCreateBusinessInvoice = adminCallable(async (payload, context) => {
-  const adminUid = requireAdmin(context, "Your Admin role cannot create Business invoices.");
+  const adminUid = await requireAdmin(context, "Your Admin role cannot create Business invoices.");
   if (!hasPermission(tokenRoles(context.auth.token || {}), "business.manage")) {
     throw new functions.https.HttpsError("permission-denied", "Business administration access is required.");
   }

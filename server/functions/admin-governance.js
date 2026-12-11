@@ -167,8 +167,8 @@ function lower(value) {
   return text(value).toLowerCase();
 }
 
-function assertSuperAdmin(context) {
-  const uid = requireAdmin(context, "Super Admin recovery access is required.");
+async function assertSuperAdmin(context) {
+  const uid = await requireAdmin(context, "Super Admin recovery access is required.");
   const roles = tokenRoles(context.auth.token || {});
   if (roles.includes("super_admin")) {
     const rawRoles = Array.isArray(context.auth.token.roles) ?
@@ -652,7 +652,7 @@ function requestMeta(context, data = {}) {
 }
 
 exports.adminGovernanceAction = adminCallable(async (data, context) => {
-  const actor = assertSuperAdmin(context);
+  const actor = await assertSuperAdmin(context);
   const action = lower(data && data.action);
   const reason = requireReason(data);
   const approval = approvalFor(action, actor, data || {});

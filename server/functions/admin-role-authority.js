@@ -22,8 +22,16 @@ async function resolveAdminActor(context, {
   const uidDoc = await db.collection("adminUsers").doc(uid).get();
   const emailDoc = email ? await db.collection("adminUsers").doc(email).get() : null;
   const records = [uidDoc.exists ? uidDoc.data() : null, emailDoc && emailDoc.exists ? emailDoc.data() : null].filter(Boolean);
+  // A revocation in Firestore must override claims already minted into an
+  // ID token. Otherwise an inactive account remains privileged until token
+  // expiry (or longer if a client keeps refreshing a stale custom claim).
+  const revoked = records.some((record) =>
+    ["inactive", "disabled", "deactivated", "suspended"].includes(
+        `${record.status || "active"}`.trim().toLowerCase(),
+    ),
+  );
   const docRoles = records
-      .filter((record) => `${record.status || "active"}`.trim().toLowerCase() !== "inactive")
+      .filter((record) => !revoked && `${record.status || "active"}`.trim().toLowerCase() !== "inactive")
       .flatMap((record) => [
         record.role,
         record.adminRole,
@@ -31,7 +39,9 @@ async function resolveAdminActor(context, {
       ])
       .map(normalizeRole)
       .filter(Boolean);
-  const roles = [...new Set([...tokenRoles(context.auth.token || {}), ...docRoles])];
+  // Once a matching admin record exists, its role is authoritative. Unioning
+  // it with token claims lets a downgraded admin retain the old role.
+  const roles = revoked ? [] : [...new Set(records.length ? docRoles : tokenRoles(context.auth.token || {}))];
   if (!roles.length && !allowMissingRole) {
     throw new functions.https.HttpsError("permission-denied", message);
   }

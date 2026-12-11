@@ -77,3 +77,21 @@ test("inactive Admin records do not supply permissions", async () => {
       (error) => error.code === "permission-denied",
   );
 });
+
+test("an active Admin record overrides stale elevated token claims after a role downgrade", async () => {
+  const db = fakeDb({
+    "adminUsers/admin-1": {role: "support_agent", status: "active"},
+  });
+  const actor = await resolveAdminActor(
+      context({role: "super_admin"}, "admin-1"),
+      {db},
+  );
+  assert.deepEqual(actor.roles, ["support_agent"]);
+  await assert.rejects(
+      resolveAdminActor(context({role: "super_admin"}, "admin-1"), {
+        permission: "finance.manage",
+        db,
+      }),
+      (error) => error.code === "permission-denied",
+  );
+});
