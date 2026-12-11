@@ -73,7 +73,9 @@ function inMemoryTransactionalDb() {
     async runTransaction(callback) {
       const previous = tail;
       let release;
-      tail = new Promise((resolve) => { release = resolve; });
+      tail = new Promise((resolve) => {
+        release = resolve;
+      });
       await previous;
       try {
         return await callback({
@@ -109,7 +111,12 @@ test("Firestore rate limiter resets expired or invalid windows", async () => {
 
 test("Firestore rate limiter propagates storage errors so request handling fails closed", async () => {
   const limiter = createFirestoreRateLimiter({
-    db: {collection: () => ({doc: () => ({})}), runTransaction: async () => { throw new Error("storage unavailable"); }},
+    db: {
+      collection: () => ({doc: () => ({})}),
+      runTransaction: async () => {
+        throw new Error("storage unavailable");
+      },
+    },
   });
   await assert.rejects(limiter("uid-1:operation"), /storage unavailable/);
 });
