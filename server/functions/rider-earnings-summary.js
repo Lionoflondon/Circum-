@@ -5,6 +5,7 @@ const functions = require("firebase-functions/v1");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {scanQuery} = require("./rider-query-scan");
 const {riderCallable} = require("./rider-app-check");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const ACTIVE_PAYOUTS = new Set(["requested", "processing"]);
 const LEDGER_TYPES = new Set(["delivery_earning", "tip", "waiting_fee", "no_show_fee", "adjustment_credit", "adjustment_debit", "payout_reserved", "payout_completed", "payout_failed_release", "refund", "reversal"]);
@@ -110,12 +111,10 @@ function orderedRiderQuery(db, collection, uid, fullReconcile) {
   return fullReconcile ? query.get() : query.limit(RECENT_ACTIVITY_LIMIT).get();
 }
 
-function isFinanceAdmin(context) {
-  const token = context.auth && context.auth.token || {};
-  const role = text(token.role || token.adminRole);
-  const roles = Array.isArray(token.roles) ? token.roles.map(text) : [];
-  return token.admin === true || token.super_admin === true ||
-    [role, ...roles].some((value) => ["super_admin", "finance_admin", "operations_admin"].includes(value));
+async function isFinanceAdmin(context) {
+  if (!context.auth) return false;
+  const actor = await resolveAdminActor(context, {allowMissingRole: true});
+  return actor.roles.some((role) => ["super_admin", "finance_admin", "operations_admin"].includes(role));
 }
 
 async function loadFullReconciliation(db, riderId) {
@@ -192,7 +191,7 @@ function getRiderEarningsSummary() {
 
 function adminReconcileRiderEarnings() {
   return riderCallable(async (data, context) => {
-    if (!context.auth || !isFinanceAdmin(context)) {
+    if (!context.auth || !await isFinanceAdmin(context)) {
       throw new functions.https.HttpsError("permission-denied", "Finance administrator access is required.");
     }
     const riderId = `${data && data.riderId || ""}`.trim();

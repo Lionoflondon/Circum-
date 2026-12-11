@@ -4,6 +4,7 @@
 const crypto = require("crypto");
 const functions = require("firebase-functions/v1");
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
+const {resolveAdminActor} = require("./admin-role-authority");
 const {createEmailQueueRecord} = require("./email-queue");
 const {getMessaging} = require("firebase-admin/messaging");
 const {getStorage} = require("firebase-admin/storage");
@@ -1290,11 +1291,8 @@ exports.updateGiftStoryPrivacy = functions.https.onCall(async (data, context) =>
 
 async function adminAuthorized(context) {
   if (!context.auth) return false;
-  const roles = Array.isArray(context.auth.token.roles) ? context.auth.token.roles : [];
-  if (roles.some((role) => ["admin", "super_admin", "gifts_admin", "operations_admin"].includes(role))) return true;
-  const snap = await getFirestore().collection("adminUsers").doc(context.auth.uid).get();
-  const role = snap.exists ? text(snap.data().role) : "";
-  return ["admin", "super_admin", "gifts_admin", "operations_admin"].includes(role);
+  const actor = await resolveAdminActor(context, {allowMissingRole: true});
+  return actor.roles.some((role) => ["admin", "super_admin", "gifts_admin", "operations_admin"].includes(role));
 }
 
 async function participantAuthorized(context, gift, suppliedToken, db = getFirestore()) {

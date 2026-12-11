@@ -273,16 +273,15 @@ exports.awardPatronOnBusinessInvoicePaid = functions.firestore.document("busines
   });
 });
 
-function requireAdmin(context) {
-  const token = context.auth && context.auth.token || {};
-  if (token.admin === true || token.role === "admin" || Array.isArray(token.roles) && token.roles.includes("admin")) return;
-  throw new functions.https.HttpsError("permission-denied", "Admin access is required.");
+async function requireAdmin(context) {
+  const {requireAdmin: requireCurrentAdmin} = require("./admin-auth");
+  return requireCurrentAdmin(context, "Admin access is required.");
 }
 
 const SUBJECT_COLLECTIONS = new Set(["users", "riderProfiles", "riders", "businessAccounts"]);
 
 exports.grantRecognition = functions.https.onCall(async (data, context) => {
-  requireAdmin(context);
+  await requireAdmin(context);
   const type = `${data.type || ""}`.trim();
   const subjectCollection = `${data.subjectCollection || ""}`.trim();
   const subjectId = `${data.subjectId || ""}`.trim();
@@ -302,7 +301,7 @@ exports.grantRecognition = functions.https.onCall(async (data, context) => {
 });
 
 exports.revokeRecognition = functions.https.onCall(async (data, context) => {
-  requireAdmin(context);
+  await requireAdmin(context);
   const type = `${data.type || ""}`.trim();
   const subjectCollection = `${data.subjectCollection || ""}`.trim();
   const subjectId = `${data.subjectId || ""}`.trim();

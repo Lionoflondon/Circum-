@@ -5,6 +5,7 @@ const functions = require("firebase-functions/v1");
 const crypto = require("node:crypto");
 const {getFirestore, FieldValue, FieldPath, Timestamp} = require("firebase-admin/firestore");
 const {getAuth} = require("firebase-admin/auth");
+const {resolveAdminActor} = require("./admin-role-authority");
 const {senderPaymentCallable} = require("./sender-app-check");
 const {
   BALANCE_TYPES,
@@ -32,23 +33,12 @@ const senderWelcomeEmail = require("./sender-welcome-email");
 const SENDER_WELCOME_ROTH_AMOUNT = 5;
 const SENDER_WELCOME_ROTH_REASON = "Welcome Roth credit";
 
-function hasAdminRole(context) {
-  const token = context.auth && context.auth.token || {};
-  const role = `${token.role || token.adminRole || ""}`.toLowerCase();
-  const roles = Array.isArray(token.roles) ? token.roles.map((item) => `${item}`.toLowerCase()) : [];
-  return token.admin === true || token.super_admin === true ||
-    [role, ...roles].some((item) => ["super_admin", "finance_admin", "operations_admin"].includes(item));
-}
-
 async function requireRothAdmin(context) {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Roth admin authentication is required.");
   }
-  if (hasAdminRole(context)) return;
-  const adminSnap = await getFirestore().collection("adminUsers").doc(context.auth.uid).get();
-  const admin = adminSnap.exists ? adminSnap.data() : {};
-  const role = `${admin.role || ""}`.toLowerCase();
-  if (admin.status === "active" && ["super_admin", "finance_admin", "operations_admin"].includes(role)) return;
+  const actor = await resolveAdminActor(context);
+  if (actor.roles.some((role) => ["super_admin", "finance_admin", "operations_admin"].includes(role))) return;
   throw new functions.https.HttpsError("permission-denied", "Roth wallet access requires admin finance permissions.");
 }
 
@@ -56,22 +46,11 @@ async function requireTrustedRothAdmin(context) {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Roth admin authentication is required.");
   }
-  if (hasAdminRole(context)) {
+  const actor = await resolveAdminActor(context);
+  if (actor.roles.some((role) => ["super_admin", "finance_admin", "operations_admin"].includes(role))) {
     return {
-      uid: context.auth.uid,
-      email: context.auth.token.email || null,
-    };
-  }
-  const adminSnap = await getFirestore()
-      .collection("adminUsers")
-      .doc(context.auth.uid)
-      .get();
-  const admin = adminSnap.exists ? adminSnap.data() : {};
-  const role = `${admin.role || ""}`.toLowerCase();
-  if (admin.status === "active" && ["super_admin", "finance_admin", "operations_admin"].includes(role)) {
-    return {
-      uid: context.auth.uid,
-      email: context.auth.token.email || admin.email || null,
+      uid: actor.uid,
+      email: actor.email || null,
     };
   }
   throw new functions.https.HttpsError("permission-denied", "Roth wallet access requires admin finance permissions.");

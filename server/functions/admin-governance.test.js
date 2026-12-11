@@ -22,7 +22,7 @@ test("Admin governance actions are callable and exported", () => {
 });
 
 test("Admin governance requires Super Admin reason and audit", () => {
-  assert.match(source, /requireAdmin\(context/);
+  assert.match(source, /resolveAdminActor\(context, \{permission: "admin\.manage"/);
   assert.match(source, /Super Admin recovery access is required/);
   assert.match(source, /roles\.includes\("super_admin"\)/);
   assert.match(source, /A recovery reason is required/);

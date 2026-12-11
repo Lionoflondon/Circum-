@@ -66,7 +66,10 @@ function fakeDb(initial = {}) {
 }
 
 test("Gift editor Cloud Run authority preserves role checks and stamps only real state transitions", async () => {
-  const db = fakeDb({"giftRequests/gift-1": {status: "submitted_for_review"}});
+  const db = fakeDb({
+    "giftRequests/gift-1": {status: "submitted_for_review"},
+    "adminUsers/support-1": {role: "support_agent", status: "active"},
+  });
   const context = {auth: {uid: "support-1", token: {email: "support@example.invalid", role: "support"}}};
   const result = await authority._private.saveGiftRequestEditor({
     giftId: "gift-1",

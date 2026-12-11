@@ -8,8 +8,8 @@ const {
   verifiedStripePaidGbpSession,
   verifiedStripeRothPurchase,
 } = require("./roth-ledger-core");
-const {requireAdmin} = require("./admin-auth");
-const {adminCallable, tokenRoles, hasPermission} = require("./admin-permissions");
+const {adminCallable} = require("./admin-permissions");
+const {resolveAdminActor} = require("./admin-role-authority");
 const communicationEngine = require("./communication-engine");
 const checkoutReservations = require("./business-checkout-reservations");
 const {businessInvoiceIdentity} = require("./business-invoice-identity");
@@ -472,10 +472,8 @@ async function payBusinessInvoiceAtomically({
 }
 
 exports.adminCreateBusinessInvoice = adminCallable(async (payload, context) => {
-  const adminUid = await requireAdmin(context, "Your Admin role cannot create Business invoices.");
-  if (!hasPermission(tokenRoles(context.auth.token || {}), "business.manage")) {
-    throw new functions.https.HttpsError("permission-denied", "Business administration access is required.");
-  }
+  const actor = await resolveAdminActor(context, {permission: "business.manage", message: "Your Admin role cannot create Business invoices."});
+  const adminUid = actor.uid;
   const data = payload || {};
   const db = getFirestore();
   const businessId = text(data.businessId, 120);

@@ -2,7 +2,8 @@
 const functions = require("firebase-functions/v1");
 const {FieldValue, getFirestore} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
-const {adminCallable, tokenRoles, hasPermission} = require("./admin-permissions");
+const {adminCallable, hasPermission} = require("./admin-permissions");
+const {resolveAdminActor} = require("./admin-role-authority");
 const deviceTokenAuthority = require("./device-token-authority");
 const {
   canonicalDeepLink,
@@ -44,13 +45,16 @@ function redactContactFields(value) {
   }));
 }
 
-function isAdmin(context) {
-  const token = context.auth && context.auth.token || {};
-  return hasPermission(tokenRoles(token), "support.read");
+async function isAdmin(context) {
+  if (!context.auth) return false;
+  const actor = await resolveAdminActor(context, {allowMissingRole: true});
+  return hasPermission(actor.roles, "support.read");
 }
 
-function canAdmin(context, permission) {
-  return Boolean(context.auth) && hasPermission(tokenRoles(context.auth.token || {}), permission);
+async function canAdmin(context, permission) {
+  if (!context.auth) return false;
+  const actor = await resolveAdminActor(context, {allowMissingRole: true});
+  return hasPermission(actor.roles, permission);
 }
 
 function recipientRoleFor(chat, uid) {
@@ -353,13 +357,13 @@ async function sendMessage(data, context) {
   const chatRef = db.collection("chats").doc(chatId);
   const messageId = idempotencyKey ? messageIdForIdempotency(senderId, idempotencyKey) : null;
   const messageRef = messageId ? chatRef.collection("messages").doc(messageId) : chatRef.collection("messages").doc();
-  const senderName = await participantDisplayName(senderId, isAdmin(context) ? "admin" : "sender", context);
+  const senderName = await participantDisplayName(senderId, await isAdmin(context) ? "admin" : "sender", context);
   const result = await db.runTransaction(async (transaction) => {
     const chatSnapshot = await transaction.get(chatRef);
     const existingMessage = await transaction.get(messageRef);
     if (!chatSnapshot.exists) throw new functions.https.HttpsError("not-found", "Conversation is unavailable.");
     const chat = chatSnapshot.data() || {};
-    const admin = isAdmin(context);
+    const admin = await isAdmin(context);
     if (!allowedConversationTypes.has(clean(chat.conversationType || "sender_rider"))) {
       throw new functions.https.HttpsError("failed-precondition", "Conversation type is unavailable.");
     }
@@ -423,7 +427,7 @@ async function setConversationTyping(data, context) {
   if (!chatId) throw new functions.https.HttpsError("invalid-argument", "A conversation is required.");
   const ref = getFirestore().collection("chats").doc(chatId);
   const chat = await ref.get();
-  if (!chat.exists || (!isAdmin(context) && !(chat.data().participants || []).includes(context.auth.uid))) {
+  if (!chat.exists || (!await isAdmin(context) && !(chat.data().participants || []).includes(context.auth.uid))) {
     throw new functions.https.HttpsError("permission-denied", "Conversation access denied.");
   }
   if (chat.data().readOnly === true) return {ok: true, readOnly: true};
@@ -442,7 +446,7 @@ async function reportMessage(data, context) {
   if (!chatId || !messageId || !reason) throw new functions.https.HttpsError("invalid-argument", "A message and reason are required.");
   const db = getFirestore();
   const chat = await db.collection("chats").doc(chatId).get();
-  if (!chat.exists || (!isAdmin(context) && !(chat.data().participants || []).includes(context.auth.uid))) {
+  if (!chat.exists || (!await isAdmin(context) && !(chat.data().participants || []).includes(context.auth.uid))) {
     throw new functions.https.HttpsError("permission-denied", "Conversation access denied.");
   }
   const report = await db.collection("messageReports").add({
@@ -458,7 +462,7 @@ async function reportMessage(data, context) {
 }
 
 async function sendAnnouncement(data, context) {
-  if (!canAdmin(context, "deliveries.manage")) throw new functions.https.HttpsError("permission-denied", "Operations Admin access is required.");
+  if (!await canAdmin(context, "deliveries.manage")) throw new functions.https.HttpsError("permission-denied", "Operations Admin access is required.");
   const title = clean(data.title);
   const body = clean(data.body);
   const audience = clean(data.audience || "everyone").toLowerCase();
@@ -501,7 +505,7 @@ async function sendAnnouncement(data, context) {
 }
 
 async function retryNotificationDelivery(data, context) {
-  if (!canAdmin(context, "support.manage")) throw new functions.https.HttpsError("permission-denied", "Support Admin access is required.");
+  if (!await canAdmin(context, "support.manage")) throw new functions.https.HttpsError("permission-denied", "Support Admin access is required.");
   const notificationId = clean(data.notificationId);
   if (!notificationId) throw new functions.https.HttpsError("invalid-argument", "A notification id is required.");
   return retryStoredNotification(notificationId, context.auth.uid);
@@ -581,7 +585,7 @@ async function retryStoredNotification(notificationId, actorId = "system:cancell
 }
 
 async function startAdminConversation(data, context) {
-  if (!canAdmin(context, "support.manage")) throw new functions.https.HttpsError("permission-denied", "Support Admin access is required.");
+  if (!await canAdmin(context, "support.manage")) throw new functions.https.HttpsError("permission-denied", "Support Admin access is required.");
   const participantId = clean(data.participantId);
   const participantRole = clean(data.participantRole).toLowerCase();
   const deliveryId = clean(data.deliveryId || data.bookingId);
@@ -621,7 +625,7 @@ async function getOrCreateSupportConversation(data, context) {
   };
   const db = getFirestore();
   const ticketId = clean(data.ticketId);
-  if (ticketId && isAdmin(context)) {
+  if (ticketId && await isAdmin(context)) {
     const result = await ensureSupportConversationForTicket(db, ticketId);
     return {ok: true, ...result};
   }
@@ -782,7 +786,7 @@ async function submitWebsiteSupportRequest(data, context) {
 }
 
 async function updateSupportConversationStatus(data, context) {
-  if (!canAdmin(context, "support.manage")) throw new functions.https.HttpsError("permission-denied", "Support Admin access is required.");
+  if (!await canAdmin(context, "support.manage")) throw new functions.https.HttpsError("permission-denied", "Support Admin access is required.");
   const ticketId = clean(data.ticketId);
   const status = clean(data.status || "open").toLowerCase();
   if (!ticketId || !supportTicketStatuses.has(status)) {
@@ -812,7 +816,7 @@ async function markConversationRead(data, context) {
   const db = getFirestore();
   const ref = db.collection("chats").doc(chatId);
   const chat = await ref.get();
-  if (!chat.exists || (!isAdmin(context) && !(chat.data().participants || []).includes(context.auth.uid))) {
+  if (!chat.exists || (!await isAdmin(context) && !(chat.data().participants || []).includes(context.auth.uid))) {
     throw new functions.https.HttpsError("permission-denied", "Conversation access denied.");
   }
   await ref.set({

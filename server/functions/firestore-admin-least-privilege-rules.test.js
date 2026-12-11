@@ -23,6 +23,14 @@ test.before(async () => {
     await setDoc(doc(db, "adminUsers/suspended-admin"), {role: "super_admin", status: "suspended"});
     await setDoc(doc(db, "adminUsers/downgraded-admin"), {role: "support_agent", status: "active"});
     await setDoc(doc(db, "adminUsers/email-suspended@example.invalid"), {role: "super_admin", status: "suspended"});
+    await setDoc(doc(db, "adminUsers/finance"), {role: "finance_admin", status: "active"});
+    await setDoc(doc(db, "adminUsers/support"), {role: "support_agent", status: "active"});
+    await setDoc(doc(db, "adminUsers/reviewer"), {role: "rider_reviewer", status: "active"});
+    await setDoc(doc(db, "adminUsers/admin-finance_admin"), {role: "finance_admin", status: "active"});
+    await setDoc(doc(db, "adminUsers/admin-operations_admin"), {role: "operations_admin", status: "active"});
+    await setDoc(doc(db, "adminUsers/admin-super_admin"), {role: "super_admin", status: "active"});
+    await setDoc(doc(db, "adminUsers/dual-record-admin"), {role: "operations_admin", status: "active"});
+    await setDoc(doc(db, "adminUsers/dual@example.invalid"), {role: "support_agent", status: "active"});
   });
 });
 
@@ -80,4 +88,12 @@ test("authoritative role downgrade blocks stale super-admin claims while retaini
 test("email-keyed suspended admin record also overrides token claims", async () => {
   const emailAdmin = db("email-admin", {email: "email-suspended@example.invalid", adminRole: "super_admin"});
   await assertFails(getDoc(doc(emailAdmin, "payments/payment-1")));
+});
+
+test("role claims without an Admin record and conflicting duplicate records are denied", async () => {
+  const claimsOnly = db("claims-only", {role: "super_admin"});
+  await assertFails(getDoc(doc(claimsOnly, "payments/payment-1")));
+  const conflicting = db("dual-record-admin", {email: "dual@example.invalid", role: "super_admin"});
+  await assertFails(getDoc(doc(conflicting, "payments/payment-1")));
+  await assertFails(getDoc(doc(conflicting, "supportTickets/ticket-1")));
 });

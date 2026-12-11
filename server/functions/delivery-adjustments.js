@@ -1,6 +1,7 @@
 const {assignedRiderId} = require("./delivery-assignment");
 const {riderCallable} = require("./rider-app-check");
 const {verifyDeliveryEvidence} = require("./delivery-evidence-authority");
+const {resolveAdminActor} = require("./admin-role-authority");
 /* eslint-disable max-len, require-jsdoc */
 const functions = require("firebase-functions/v1");
 const {getFirestore} = require("firebase-admin/firestore");
@@ -155,10 +156,8 @@ exports.reportLoadDiscrepancy = riderCallable(async (data, context) => {
 
 exports.reviewDeliveryAdjustment = functions.runWith({enforceAppCheck: true}).https.onCall(async (data, context) => {
   if (!context.auth) throw new functions.https.HttpsError("unauthenticated", "Authentication required.");
-  const token = context.auth.token || {};
-  const role = `${token.role || token.adminRole || ""}`.toLowerCase();
-  const roles = Array.isArray(token.roles) ? token.roles.map((item) => `${item}`.toLowerCase()) : [];
-  const admin = token.admin === true || token.superAdmin === true || ["super_admin", "operations_admin", "support_agent", "driver_manager"].includes(role) || roles.some((item) => ["super_admin", "operations_admin", "support_agent", "driver_manager"].includes(item));
+  const actor = await resolveAdminActor(context);
+  const admin = actor.roles.some((role) => ["super_admin", "operations_admin", "support_agent", "driver_manager"].includes(role));
   if (!admin) throw new functions.https.HttpsError("permission-denied", "Admin access required.");
   const adjustmentId = `${data.adjustmentId || ""}`.trim();
   const decision = `${data.decision || ""}`.trim();

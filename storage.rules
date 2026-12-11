@@ -21,8 +21,7 @@ service firebase.storage {
 
     function adminRecordIsActive(uid) {
       let path = adminUserPath(uid);
-      return !firestore.exists(path) || firestore.get(path).data.get('status', null) == null ||
-        firestore.get(path).data.get('status', null) == 'active';
+      return !firestore.exists(path) || firestore.get(path).data.get('status', '') == 'active';
     }
 
     function adminRecordHasRole(uid, role) {
@@ -34,22 +33,14 @@ service firebase.storage {
       );
     }
 
-    function tokenHasRole(role) {
-      return request.auth.token.get('adminRole', '') == role ||
-        request.auth.token.get('role', '') == role ||
-        (request.auth.token.get('roles', []) is list &&
-          role in request.auth.token.get('roles', []));
-    }
-
     function hasRole(role) {
       let uid = request.auth.uid;
       let email = request.auth.token.get('email', '');
-      return signedIn() && (adminRecordExists()
-        ? adminRecordIsActive(uid) &&
-          (email is string && email != '' ? adminRecordIsActive(email) : true) &&
-          (adminRecordHasRole(uid, role) ||
-            (email is string && email != '' && adminRecordHasRole(email, role)))
-        : tokenHasRole(role));
+      return signedIn() && adminRecordExists() && adminRecordIsActive(uid) &&
+        (email is string && email != '' ? adminRecordIsActive(email) : true) &&
+        (!firestore.exists(adminUserPath(uid)) || adminRecordHasRole(uid, role)) &&
+        (!(email is string && email != '' && firestore.exists(adminUserPath(email))) ||
+          adminRecordHasRole(email, role));
     }
 
     function isAdmin() {

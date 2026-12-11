@@ -23,6 +23,9 @@ test.before(async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await context.firestore().doc("adminUsers/suspended-admin").set({role: "super_admin", status: "suspended"});
     await context.firestore().doc("adminUsers/downgraded-admin").set({role: "support_agent", status: "active"});
+    await context.firestore().doc("adminUsers/super-admin").set({role: "super_admin", status: "active"});
+    await context.firestore().doc("adminUsers/dual-record-admin").set({role: "operations_admin", status: "active"});
+    await context.firestore().doc("adminUsers/dual@example.invalid").set({role: "support_agent", status: "active"});
     await context.storage().ref("riderDocuments/rider-a/review.jpg").put(Buffer.from("synthetic image"), {
       contentType: "image/jpeg",
     });
@@ -69,6 +72,16 @@ test("suspended admin record denies Storage access despite a stale super-admin c
 test("Storage enforces the authoritative downgraded role for super-admin-only deletion", async () => {
   const downgraded = testEnv.authenticatedContext("downgraded-admin", {adminRole: "super_admin"}).storage();
   await assertFails(downgraded.ref("riderDocuments/rider-a/review.jpg").delete());
+});
+
+test("Storage denies role claims without an Admin record and conflicting duplicate records", async () => {
+  const claimsOnly = testEnv.authenticatedContext("claims-only", {adminRole: "super_admin"}).storage();
+  await assertFails(claimsOnly.ref("riderDocuments/rider-a/review.jpg").getDownloadURL());
+  const conflicting = testEnv.authenticatedContext("dual-record-admin", {
+    email: "dual@example.invalid",
+    adminRole: "super_admin",
+  }).storage();
+  await assertFails(conflicting.ref("riderDocuments/rider-a/review.jpg").getDownloadURL());
 });
 
 test("Rider profile photos enforce the canonical 10 MiB owner-only contract", async () => {

@@ -5,7 +5,8 @@ const functions = require("firebase-functions/v1");
 const {getFirestore, FieldValue, FieldPath} = require("firebase-admin/firestore");
 const {payoutReadiness} = require("./rider-certification-policy");
 const {riderCallable} = require("./rider-app-check");
-const {tokenRoles, hasPermission} = require("./admin-permissions");
+const {hasPermission} = require("./admin-permissions");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const appBaseUrl = process.env.APP_BASE_URL || "https://circumuk.com";
 const adminBaseUrl = process.env.ADMIN_BASE_URL || "https://admin.circumuk.com";
@@ -329,36 +330,27 @@ function riderWithdrawalFailure({
   return null;
 }
 
-async function isAdmin(uid) {
-  if (!uid) return false;
-  const db = getFirestore();
-  const adminDoc = await db.collection("adminUsers").doc(uid).get();
-  if (adminDoc.exists) {
-    const data = adminDoc.data() || {};
-    if (data.active !== false) return true;
-  }
-  return false;
-}
-
 async function assertActor(context, riderId, {adminOnly = false} = {}) {
   const uid = context.auth && context.auth.uid;
   if (!uid) {
     throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
   }
-  const admin = await isAdmin(uid);
+  const actor = uid === riderId && !adminOnly ? {roles: []} :
+    await resolveAdminActor(context, {allowMissingRole: true, db: getFirestore()});
+  const admin = hasPermission(actor.roles, "riders.read");
   if (adminOnly && !admin) {
     throw new functions.https.HttpsError("permission-denied", "Admin access required.");
   }
   if (!admin && uid !== riderId) {
     throw new functions.https.HttpsError("permission-denied", "You can only manage your own payout setup.");
   }
-  return {uid, admin};
+  return {uid, admin, roles: actor.roles};
 }
 
 async function riderConnectTarget(data, context) {
   const riderId = text(data && data.riderId) || text(context.auth && context.auth.uid);
   const actor = await assertActor(context, riderId);
-  if (actor.uid !== riderId && !hasPermission(tokenRoles(context.auth.token || {}), "riders.review")) {
+  if (actor.uid !== riderId && !hasPermission(actor.roles, "riders.review")) {
     throw new functions.https.HttpsError("permission-denied", "Rider manager access is required.");
   }
   return riderId;

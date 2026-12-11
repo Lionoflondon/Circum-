@@ -43,12 +43,14 @@ test("shared Admin actor resolves active document roles and enforces permissions
   );
 });
 
-test("shared Admin actor supports finance grants from claims or active records", async () => {
-  const claimed = await resolveAdminActor(
-      context({role: "finance_admin"}, "finance-1"),
-      {permission: "finance.manage", db: fakeDb()},
+test("a role claim without an authoritative Admin record grants no access", async () => {
+  await assert.rejects(
+      resolveAdminActor(context({role: "finance_admin"}, "finance-1"), {
+        permission: "finance.manage",
+        db: fakeDb(),
+      }),
+      (error) => error.code === "permission-denied",
   );
-  assert.deepEqual(claimed.roles, ["finance_admin"]);
 
   const recorded = await resolveAdminActor(
       context({email: "finance@example.invalid"}, "finance-2"),
@@ -60,6 +62,18 @@ test("shared Admin actor supports finance grants from claims or active records",
       },
   );
   assert.deepEqual(recorded.roles, ["finance_admin"]);
+});
+
+test("conflicting UID and email records grant only their shared roles", async () => {
+  const db = fakeDb({
+    "adminUsers/admin-1": {roles: ["operations_admin", "support_agent"], status: "active"},
+    "adminUsers/admin@example.invalid": {role: "support_agent", status: "active"},
+  });
+  const actor = await resolveAdminActor(
+      context({email: "admin@example.invalid", role: "super_admin"}, "admin-1"),
+      {db},
+  );
+  assert.deepEqual(actor.roles, ["support_agent"]);
 });
 
 test("inactive Admin records do not supply permissions", async () => {
@@ -101,6 +115,19 @@ test("an active Admin record overrides stale elevated token claims after a role 
   await assert.rejects(
       resolveAdminActor(context({role: "super_admin"}, "admin-1"), {
         permission: "finance.manage",
+        db,
+      }),
+      (error) => error.code === "permission-denied",
+  );
+});
+
+test("an email-keyed suspension overrides stale admin claims", async () => {
+  const db = fakeDb({
+    "adminUsers/ops@example.invalid": {role: "operations_admin", status: "suspended"},
+  });
+  await assert.rejects(
+      resolveAdminActor(context({email: "ops@example.invalid", role: "super_admin"}, "actor-1"), {
+        permission: "business.manage",
         db,
       }),
       (error) => error.code === "permission-denied",

@@ -37,7 +37,7 @@ const vanguardProtocol = require("./vanguard-protocol-core");
 
 const allowCors = require("./health-payment-cors");
 
-const {tokenRoles: healthAdminRoles, hasPermission: healthAdminPermission} = require("./admin-permissions");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 async function verifyAdminRequest(req) {
   const header = req.headers.authorization || "";
@@ -50,42 +50,14 @@ async function verifyAdminRequest(req) {
 
   const token = header.substring("Bearer ".length);
   const decoded = await getAuth().verifyIdToken(token);
-  const roles = healthAdminRoles(decoded);
-  const claimRole = roles[0];
-  const hasClaimRole = healthAdminPermission(roles, "health.manage");
-  if (hasClaimRole) {
-    return {
-      uid: decoded.uid,
-      email: decoded.email || null,
-      role: claimRole || roles[0] || "admin",
-    };
-  }
-
-  const adminDoc = await getFirestore()
-      .collection("adminUsers")
-      .doc(decoded.uid)
-      .get();
-  if (!adminDoc.exists) {
-    throw new functions.https.HttpsError(
-        "permission-denied",
-        "Admin access is required.",
-    );
-  }
-
-  const adminData = adminDoc.data();
-  const status = adminData.status || "inactive";
-  const role = adminData.role;
-  if (status !== "active" || !healthAdminPermission(healthAdminRoles(adminData), "health.manage")) {
-    throw new functions.https.HttpsError(
-        "permission-denied",
-        "Active admin access is required.",
-    );
-  }
-
+  const actor = await resolveAdminActor({auth: {uid: decoded.uid, token: decoded}}, {
+    permission: "health.manage",
+    message: "Active admin access is required.",
+  });
   return {
-    uid: decoded.uid,
-    email: decoded.email || adminData.email || null,
-    role,
+    uid: actor.uid,
+    email: actor.email || null,
+    role: actor.roles[0],
   };
 }
 

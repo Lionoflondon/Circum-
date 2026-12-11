@@ -1,6 +1,7 @@
 /* eslint-disable max-len, require-jsdoc */
 const functions = require("firebase-functions/v1");
-const {adminCallable, tokenRoles, hasPermission} = require("./admin-permissions");
+const {adminCallable} = require("./admin-permissions");
+const {resolveAdminActor} = require("./admin-role-authority");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const {payoutReadiness} = require("./rider-certification-policy");
@@ -30,20 +31,15 @@ function lower(value) {
   return text(value).toLowerCase();
 }
 
-function assertRiderAdmin(context) {
-  if (!context || !context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
-  }
-  const roles = tokenRoles(context.auth.token || {});
-  if (hasPermission(roles, "riders.review")) return context.auth.uid;
-  throw new functions.https.HttpsError(
-      "permission-denied",
-      "Rider manager access is required.",
-  );
+async function assertRiderAdmin(context) {
+  const actor = await resolveAdminActor(context, {permission: "riders.review", message: "Rider manager access is required."});
+  return actor.uid;
 }
 
-function isSuperAdminContext(context) {
-  return tokenRoles(context.auth.token || {}).includes("super_admin");
+async function isSuperAdminContext(context) {
+  if (!context.auth) return false;
+  const actor = await resolveAdminActor(context, {allowMissingRole: true});
+  return actor.roles.includes("super_admin");
 }
 
 function requestIdFor(data, actorId) {
@@ -212,7 +208,7 @@ async function deleteStorageObject(path) {
 }
 
 exports.adminReviewRider = adminCallable(async (data, context) => {
-  const actorId = assertRiderAdmin(context);
+  const actorId = await assertRiderAdmin(context);
   const db = getFirestore();
   const riderId = text(data && data.riderId);
   const action = lower(data && data.action);
@@ -321,7 +317,7 @@ exports.adminReviewRider = adminCallable(async (data, context) => {
             ].includes(key))
             .map(([key]) => key);
         if (failedApprovalChecks.length > 0) {
-          if (!overrideCompliance || !isSuperAdminContext(context)) {
+          if (!overrideCompliance || !await isSuperAdminContext(context)) {
             throw new functions.https.HttpsError(
                 "failed-precondition",
                 "Rider cannot be approved until mandatory application, identity and document requirements pass.",

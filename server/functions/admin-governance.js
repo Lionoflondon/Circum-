@@ -1,8 +1,8 @@
 /* eslint-disable max-len, require-jsdoc */
 const functions = require("firebase-functions/v1");
-const {adminCallable, tokenRoles} = require("./admin-permissions");
+const {adminCallable} = require("./admin-permissions");
+const {resolveAdminActor} = require("./admin-role-authority");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
-const {requireAdmin} = require("./admin-auth");
 
 const ACTIONS = new Set([
   "reset_address_rate_limit",
@@ -168,16 +168,13 @@ function lower(value) {
 }
 
 async function assertSuperAdmin(context) {
-  const uid = await requireAdmin(context, "Super Admin recovery access is required.");
-  const roles = tokenRoles(context.auth.token || {});
-  if (roles.includes("super_admin")) {
-    const rawRoles = Array.isArray(context.auth.token.roles) ?
-      context.auth.token.roles.map(lower) : [];
+  const actor = await resolveAdminActor(context, {permission: "admin.manage", message: "Super Admin recovery access is required."});
+  if (actor.roles.includes("super_admin")) {
     return {
-      uid,
-      email: text(context.auth.token.email),
-      roles,
-      elevatedRecovery: rawRoles.some((role) =>
+      uid: actor.uid,
+      email: actor.email,
+      roles: actor.roles,
+      elevatedRecovery: actor.roles.some((role) =>
         ["recovery_approver", "platform_owner", "owner"].includes(role)),
     };
   }
