@@ -102,7 +102,7 @@ test("Firestore rate limiter resets expired or invalid windows", async () => {
   const limiter = createFirestoreRateLimiter({db, now: () => now, limit: 1, windowMs: 60000});
   assert.equal(await limiter("uid-1:operation"), true);
   assert.equal(await limiter("uid-1:operation"), false);
-  now = 61_000;
+  now = 61000;
   assert.equal(await limiter("uid-1:operation"), true);
   assert.equal([...db.records.values()][0].count, 1);
 });

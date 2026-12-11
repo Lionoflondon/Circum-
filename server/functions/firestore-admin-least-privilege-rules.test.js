@@ -20,6 +20,9 @@ test.before(async () => {
     await setDoc(doc(db, "healthPlusProfiles/health-1"), {senderId: "sender-1", status: "active"});
     await setDoc(doc(db, "riderApplications/rider-1"), {riderId: "rider-1", approvalStatus: "pending"});
     await setDoc(doc(db, "wallets/wallet-1"), {userId: "sender-1", balance: 5});
+    await setDoc(doc(db, "adminUsers/suspended-admin"), {role: "super_admin", status: "suspended"});
+    await setDoc(doc(db, "adminUsers/downgraded-admin"), {role: "support_agent", status: "active"});
+    await setDoc(doc(db, "adminUsers/email-suspended@example.invalid"), {role: "super_admin", status: "suspended"});
   });
 });
 
@@ -60,4 +63,21 @@ test("Admin clients cannot directly mutate sensitive records", async () => {
     await assertFails(updateDoc(doc(admin, "wallets/wallet-1"), {balance: 999}));
     await assertFails(updateDoc(doc(admin, "riderApplications/rider-1"), {approvalStatus: "approved"}));
   }
+});
+
+test("suspended admin records invalidate still-present custom role claims", async () => {
+  const suspended = db("suspended-admin", {adminRole: "super_admin"});
+  await assertFails(getDoc(doc(suspended, "payments/payment-1")));
+  await assertFails(getDoc(doc(suspended, "supportTickets/ticket-1")));
+});
+
+test("authoritative role downgrade blocks stale super-admin claims while retaining current support access", async () => {
+  const downgraded = db("downgraded-admin", {adminRole: "super_admin"});
+  await assertFails(getDoc(doc(downgraded, "payments/payment-1")));
+  await assertSucceeds(getDoc(doc(downgraded, "supportTickets/ticket-1")));
+});
+
+test("email-keyed suspended admin record also overrides token claims", async () => {
+  const emailAdmin = db("email-admin", {email: "email-suspended@example.invalid", adminRole: "super_admin"});
+  await assertFails(getDoc(doc(emailAdmin, "payments/payment-1")));
 });

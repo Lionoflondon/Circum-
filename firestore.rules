@@ -6,20 +6,75 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function hasRole(role) {
-      return signedIn() && (
-        request.auth.token.get('adminRole', '') == role ||
-        request.auth.token.get('role', '') == role ||
-        (request.auth.token.get('roles', []) is list && role in request.auth.token.get('roles', []))
+    function adminUserPath(uid) {
+      return /databases/$(database)/documents/adminUsers/$(uid);
+    }
+
+    function emailAdminRecordExists() {
+      let email = request.auth.token.get('email', '');
+      return email is string && email != '' && exists(adminUserPath(email));
+    }
+
+    function adminRecordExists() {
+      return exists(adminUserPath(request.auth.uid)) || emailAdminRecordExists();
+    }
+
+    function adminRecordIsActive(uid) {
+      let path = adminUserPath(uid);
+      return !exists(path) || get(path).data.get('status', null) == null ||
+        get(path).data.get('status', null) == 'active';
+    }
+
+    function adminRecordHasRole(uid, role) {
+      let path = adminUserPath(uid);
+      return exists(path) && (
+        get(path).data.get('role', '') == role ||
+        get(path).data.get('adminRole', '') == role ||
+        (get(path).data.get('roles', []) is list && role in get(path).data.get('roles', []))
       );
     }
 
-    function hasAnyRole(roles) {
-      return signedIn() && (
-        request.auth.token.get('adminRole', '') in roles ||
-        request.auth.token.get('role', '') in roles ||
-        (request.auth.token.get('roles', []) is list && request.auth.token.get('roles', []).hasAny(roles))
+    function adminRecordHasAnyRole(uid, roles) {
+      let path = adminUserPath(uid);
+      return exists(path) && (
+        get(path).data.get('role', '') in roles ||
+        get(path).data.get('adminRole', '') in roles ||
+        (get(path).data.get('roles', []) is list && get(path).data.get('roles', []).hasAny(roles))
       );
+    }
+
+    function tokenHasRole(role) {
+      return request.auth.token.get('adminRole', '') == role ||
+        request.auth.token.get('role', '') == role ||
+        (request.auth.token.get('roles', []) is list && role in request.auth.token.get('roles', []));
+    }
+
+    function tokenHasAnyRole(roles) {
+      return request.auth.token.get('adminRole', '') in roles ||
+        request.auth.token.get('role', '') in roles ||
+        (request.auth.token.get('roles', []) is list && request.auth.token.get('roles', []).hasAny(roles));
+    }
+
+    function hasRole(role) {
+      let uid = request.auth.uid;
+      let email = request.auth.token.get('email', '');
+      return signedIn() && (adminRecordExists()
+        ? adminRecordIsActive(uid) &&
+          (email is string && email != '' ? adminRecordIsActive(email) : true) &&
+          (adminRecordHasRole(uid, role) ||
+            (email is string && email != '' && adminRecordHasRole(email, role)))
+        : tokenHasRole(role));
+    }
+
+    function hasAnyRole(roles) {
+      let uid = request.auth.uid;
+      let email = request.auth.token.get('email', '');
+      return signedIn() && (adminRecordExists()
+        ? adminRecordIsActive(uid) &&
+          (email is string && email != '' ? adminRecordIsActive(email) : true) &&
+          (adminRecordHasAnyRole(uid, roles) ||
+            (email is string && email != '' && adminRecordHasAnyRole(email, roles)))
+        : tokenHasAnyRole(roles));
     }
 
     function isAdmin() {
