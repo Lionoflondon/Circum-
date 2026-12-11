@@ -179,6 +179,22 @@ function safeFileName(value) {
   return text(value || "rider-document", 180).replace(/[^A-Za-z0-9._-]/g, "_");
 }
 
+function documentBytesMatchType(bytes, contentType) {
+  if (contentType === "image/jpeg") {
+    return bytes.length >= 3 && bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+  }
+  if (contentType === "image/png") {
+    return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  if (contentType === "image/webp") {
+    return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+  }
+  if (contentType === "application/pdf") {
+    return bytes.length >= 5 && bytes.subarray(0, 5).toString("ascii") === "%PDF-";
+  }
+  return false;
+}
+
 function normalizeRiderDocumentFiles(data, documentType) {
   const multipart = Array.isArray(data && data.files) ? data.files : null;
   const rawFiles = multipart || [{
@@ -207,6 +223,9 @@ function normalizeRiderDocumentFiles(data, documentType) {
     if (!bytes.length || bytes.length > MAX_DOCUMENT_BYTES ||
         bytes.toString("base64") !== encoded.replace(/\s/g, "")) {
       throw new functions.https.HttpsError("invalid-argument", "Document file is too large or invalid.");
+    }
+    if (!documentBytesMatchType(bytes, contentType)) {
+      throw new functions.https.HttpsError("invalid-argument", "Document bytes do not match the declared file type.");
     }
     return {side, contentType, bytes, fileName: safeFileName(entry.fileName)};
   });
@@ -1144,5 +1163,6 @@ exports._test = {
   isEmailVerified,
   newPublicRiderId,
   profilePatch,
+  normalizeRiderDocumentFiles,
   onboardingVehicle,
 };

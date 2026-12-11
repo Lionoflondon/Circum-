@@ -157,6 +157,23 @@ test("Rider document authority supports validated multipart identity submissions
   assert.doesNotMatch(indexSource, /recordRiderDocumentUpload/);
 });
 
+test("Rider document uploads reject bytes that do not match their declared MIME type", () => {
+  const validPdf = Buffer.from("%PDF-1.7\nsynthetic fixture").toString("base64");
+  const validJpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]).toString("base64");
+  assert.equal(riderAccount._test.normalizeRiderDocumentFiles({
+    fileBase64: validPdf,
+    contentType: "application/pdf",
+  }, "profile_photo").length, 1);
+  assert.equal(riderAccount._test.normalizeRiderDocumentFiles({
+    fileBase64: validJpeg,
+    contentType: "image/jpeg",
+  }, "profile_photo").length, 1);
+  assert.throws(() => riderAccount._test.normalizeRiderDocumentFiles({
+    fileBase64: Buffer.from("not a pdf").toString("base64"),
+    contentType: "application/pdf",
+  }, "profile_photo"), {code: "invalid-argument"});
+});
+
 test("Rider document authority ignores client review and storage authority fields", () => {
   assert.match(source, /source: "cloud-functions"/);
   assert.match(source, /status: "pending"/);
