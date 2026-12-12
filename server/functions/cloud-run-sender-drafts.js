@@ -5,7 +5,9 @@ const http = require("node:http");
 const {initializeApp, getApps} = require("firebase-admin/app");
 const {getAppCheck} = require("firebase-admin/app-check");
 const {getAuth} = require("firebase-admin/auth");
+const {getFirestore} = require("firebase-admin/firestore");
 const senderBooking = require("./sender-booking");
+const {createFirestoreRateLimiter} = require("./distributed-rate-limiter");
 
 const MAX_BODY_BYTES = 40 * 1024;
 const WINDOW_MS = 60 * 1000;
@@ -60,7 +62,9 @@ function createRateLimiter(options = {}) {
 
 function productionDependencies() {
   if (!getApps().length) initializeApp();
+  const db = getFirestore();
   return {
+    allowRequest: createFirestoreRateLimiter({db, limit: MAX_REQUESTS_PER_WINDOW, windowMs: WINDOW_MS, collection: "senderDraftRequestRateLimits"}),
     verifyIdToken: (token) => getAuth().verifyIdToken(token, true),
     verifyAppCheck: (token) => getAppCheck().verifyToken(token),
     operations: OPERATIONS,
@@ -80,7 +84,8 @@ function writeJson(response, status, body) {
 
 function createServer(options = {}) {
   const dependenciesFactory = options.dependenciesFactory || productionDependencies;
-  const allowRequest = options.allowRequest || createRateLimiter();
+  const localTestLimiter = createRateLimiter();
+  let allowRequest = options.allowRequest || null;
   let dependencies;
   return http.createServer((request, response) => {
     if (request.method === "GET" && ["/health", "/healthz"].includes(request.url)) {
@@ -108,6 +113,7 @@ function createServer(options = {}) {
       if (size > MAX_BODY_BYTES) return writeJson(response, 413, {error: {status: "INVALID_ARGUMENT", message: "Request too large."}});
       try {
         if (!dependencies) dependencies = dependenciesFactory();
+        if (!allowRequest) allowRequest = dependencies.allowRequest || localTestLimiter;
         const idToken = bearer(request);
         if (!idToken) throw callableError("unauthenticated", "Sign in to continue.");
         const appCheckToken = clean(request.headers["x-firebase-appcheck"]);
@@ -118,7 +124,7 @@ function createServer(options = {}) {
         ]);
         const uid = decoded && (decoded.uid || decoded.sub);
         if (!uid) throw callableError("unauthenticated", "Invalid authentication token.");
-        if (!allowRequest(`${uid}:${name}`)) throw callableError("resource-exhausted", "Too many draft requests. Try again shortly.");
+        if (!await allowRequest(`${uid}:${name}`)) throw callableError("resource-exhausted", "Too many draft requests. Try again shortly.");
         const payload = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
         const noArguments = payload.data === null && ["loadSenderDraftLegacy", "deleteSenderDraftLegacy"].includes(name);
         if (!noArguments && (!payload.data || typeof payload.data !== "object" || Array.isArray(payload.data))) {

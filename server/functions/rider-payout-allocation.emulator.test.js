@@ -46,7 +46,7 @@ this.body = body;
 });
 test("actual payout callable reserves FIFO identities once and protects the whole tip", async () => {
   const riderId = "fifo-rider";
-  await db.doc("adminUsers/emulator-admin").set({active: true});
+  await db.doc("adminUsers/emulator-admin").set({status: "active", role: "super_admin"});
   await db.doc(`riderProfiles/${riderId}`).set({approvalStatus: "approved", internalOnboardingComplete: true,
     vehicleType: "car", identityApproved: true, stripeConnectAccountId: "acct_fifo", stripeDetailsSubmitted: true,
     stripeChargesEnabled: true, stripePayoutsEnabled: true});

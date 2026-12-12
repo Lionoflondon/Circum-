@@ -26,6 +26,8 @@ const {getAuth} = require("firebase-admin/auth");
 const {getFirestore} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 require("./index");
+const documentFixture = (name) => require("node:fs").readFileSync(
+    require("node:path").join(__dirname, "test-fixtures", "rider-documents", name));
 const db = getFirestore();
 const bucket = getStorage().bucket();
 
@@ -38,15 +40,15 @@ const context = (uid) => ({auth: {uid, token: {email: uid + "@example.test", ema
 async function uploadRequiredRiderDocuments(uid, keyPrefix) {
   const riderContext = context(uid);
   const fixtures = [
-    ["passport", "application/pdf", "%PDF-1.4 test"],
-    ["driving_licence", "application/pdf", "%PDF-1.4 licence"],
-    ["insurance", "application/pdf", "%PDF-1.4 insurance"],
-    ["vehicle_registration", "image/png", "image-emulator-bytes"],
-    ["mot", "application/pdf", "%PDF-1.4 mot"],
-    ["right_to_work", "application/pdf", "%PDF-1.4 rtw"],
+    ["passport", "application/pdf", "identity.pdf"],
+    ["driving_licence", "application/pdf", "identity.pdf"],
+    ["insurance", "application/pdf", "identity.pdf"],
+    ["vehicle_registration", "image/png", "vehicle.png"],
+    ["mot", "application/pdf", "identity.pdf"],
+    ["right_to_work", "application/pdf", "identity.pdf"],
   ];
   for (const [type, contentType, body] of fixtures) {
-    const encoded = Buffer.from(body).toString("base64");
+    const encoded = documentFixture(body).toString("base64");
     const data = type === "driving_licence" ? {
       documentType: type,
       files: [
@@ -159,7 +161,7 @@ test("wrong surface denied, shared idempotency keys cannot leak another Rider ap
 
 test("concurrent document retries retain one record/object, reject changed content and preserve review", async () => {
   const ctx = context("parallel-upload");
-  const data = {documentType: "passport", contentType: "application/pdf", fileName: "id.pdf", fileBase64: Buffer.from("%PDF-test").toString("base64"), idempotencyKey: "concurrent-upload"};
+  const data = {documentType: "passport", contentType: "application/pdf", fileName: "id.pdf", fileBase64: documentFixture("identity.pdf").toString("base64"), idempotencyKey: "concurrent-upload"};
   const results = await Promise.all(Array.from({length: 3}, () => account.submitRiderDocument.run(data, ctx)));
   assert.equal(new Set(results.map((r) => r.documentId)).size, 1);
   const [objects] = await bucket.getFiles({prefix: "rider_documents/parallel-upload/"});
@@ -167,7 +169,7 @@ test("concurrent document retries retain one record/object, reject changed conte
   await db.collection("riderDocuments").doc(results[0].documentId).update({status: "approved"});
   await account.submitRiderDocument.run(data, ctx);
   assert.equal((await db.collection("riderDocuments").doc(results[0].documentId).get()).data().status, "approved");
-  await assert.rejects(account.submitRiderDocument.run({...data, fileBase64: Buffer.from("different").toString("base64")}, ctx), (e) => e.code === "already-exists");
+  await assert.rejects(account.submitRiderDocument.run({...data, fileBase64: documentFixture("different.pdf").toString("base64")}, ctx), (e) => e.code === "already-exists");
 });
 
 test("8 MiB document uses bounded chunks, finalizes once and clears temporary objects", async () => {

@@ -431,7 +431,7 @@ async function settleEntitlementToCash({
 const settleScheduledRoadChargeCashRefund = functions
   .runWith({enforceAppCheck: true})
   .https.onCall(async (data, context) => {
-    const actorUid = requireAdmin(
+    const actorUid = await requireAdmin(
       context,
       "Support or administrator access is required.",
     );

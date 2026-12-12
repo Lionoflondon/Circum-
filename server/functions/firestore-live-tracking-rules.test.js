@@ -238,6 +238,9 @@ test("Rider earnings reconciliation audit records are admin readable and never c
     });
   });
   const riderDb = testEnv.authenticatedContext("rider-1").firestore();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "adminUsers/admin-1"), {status: "active", role: "finance_admin"});
+  });
   const adminDb = testEnv.authenticatedContext("admin-1", {
     roles: ["finance_admin"],
   }).firestore();

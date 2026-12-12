@@ -5,7 +5,9 @@ const http = require("node:http");
 const {initializeApp, getApps} = require("firebase-admin/app");
 const {getAppCheck} = require("firebase-admin/app-check");
 const {getAuth} = require("firebase-admin/auth");
+const {getFirestore} = require("firebase-admin/firestore");
 const addressCore = require("./free-address-core");
+const {createFirestoreRateLimiter} = require("./distributed-rate-limiter");
 
 const MAX_BODY_BYTES = 8 * 1024;
 const WINDOW_MS = 60 * 1000;
@@ -69,7 +71,9 @@ function createHandlers(options = {}) {
 
 function productionDependencies() {
   if (!getApps().length) initializeApp();
+  const db = getFirestore();
   return {
+    allowRequest: createFirestoreRateLimiter({db, limit: MAX_REQUESTS_PER_WINDOW, windowMs: WINDOW_MS, collection: "addressRequestRateLimits"}),
     verifyIdToken: (token) => getAuth().verifyIdToken(token, true),
     verifyAppCheck: (token) => getAppCheck().verifyToken(token),
     handlers: createHandlers(),
@@ -113,7 +117,8 @@ function createRateLimiter(options = {}) {
 
 function createServer(options = {}) {
   const dependenciesFactory = options.dependenciesFactory || productionDependencies;
-  const allowRequest = options.allowRequest || createRateLimiter();
+  const localTestLimiter = createRateLimiter();
+  let allowRequest = options.allowRequest || null;
   let dependencies;
   return http.createServer((request, response) => {
     if (request.method === "GET" && ["/health", "/healthz"].includes(request.url)) {
@@ -140,6 +145,7 @@ function createServer(options = {}) {
         if (!idToken) throw callableError("unauthenticated", "Sign in to continue.");
         if (!appCheckToken) throw callableError("failed-precondition", "Circum security verification is required.");
         if (!dependencies) dependencies = dependenciesFactory();
+        if (!allowRequest) allowRequest = dependencies.allowRequest || localTestLimiter;
         const [decoded] = await Promise.all([
           dependencies.verifyIdToken(idToken),
           dependencies.verifyAppCheck(appCheckToken),
@@ -150,7 +156,7 @@ function createServer(options = {}) {
         if (!Object.prototype.hasOwnProperty.call(payload, "data") || !payload.data || typeof payload.data !== "object" || Array.isArray(payload.data)) {
           throw callableError("invalid-argument", "Callable request must contain data.");
         }
-        if (!allowRequest(uid)) throw callableError("resource-exhausted", "Too many address requests. Try again shortly.");
+        if (!await allowRequest(`${uid}:${name}`)) throw callableError("resource-exhausted", "Too many address requests. Try again shortly.");
         const result = await dependencies.handlers[name](payload.data, {auth: {uid, token: decoded}});
         return writeJson(response, 200, {result});
       } catch (error) {

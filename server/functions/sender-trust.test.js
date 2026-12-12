@@ -6,7 +6,7 @@ const {
   normalizeTier,
   rothTopUpPoints,
   isSenderEligibleForRothProgression,
-  tokenHasTrustAdminRole,
+  requireSenderTrustAdmin,
   trustActionRequest,
 } = require("./sender-trust");
 
@@ -37,14 +37,18 @@ test("Sender Trust keeps canonical backend tier thresholds", () => {
   assert.equal(normalizeTier("legacy-unknown", 300), "priority_sender");
 });
 
-test("Sender Trust admin callable accepts customer-editing Admin roles only", () => {
-  assert.equal(tokenHasTrustAdminRole({role: "risk_reviewer"}), true);
-  assert.equal(tokenHasTrustAdminRole({role: "super_admin"}), true);
-  assert.equal(tokenHasTrustAdminRole({admin: true}), false);
-  assert.equal(tokenHasTrustAdminRole({role: "operations_admin"}), false);
-  assert.equal(tokenHasTrustAdminRole({adminRole: "support_agent"}), false);
-  assert.equal(tokenHasTrustAdminRole({roles: ["sender"]}), false);
-  assert.equal(tokenHasTrustAdminRole({role: "finance_admin"}), false);
+test("Sender Trust admin guard requires a current risk role record", async () => {
+  const fakeDb = (records = {}) => ({
+    collection: (name) => ({doc: (id) => ({get: async () => ({
+      exists: records[`${name}/${id}`] !== undefined,
+      data: () => records[`${name}/${id}`],
+    })})}),
+  });
+  const context = {auth: {uid: "risk-admin", token: {email: "risk@example.invalid", role: "super_admin"}}};
+  await assert.rejects(requireSenderTrustAdmin(fakeDb(), context), (error) => error.code === "permission-denied");
+  await assert.rejects(requireSenderTrustAdmin(fakeDb({"adminUsers/risk-admin": {role: "risk_reviewer", status: "suspended"}}), context), (error) => error.code === "permission-denied");
+  const actor = await requireSenderTrustAdmin(fakeDb({"adminUsers/risk-admin": {role: "risk_reviewer", status: "active"}}), context);
+  assert.equal(actor.role, "risk_reviewer");
 });
 
 test("Sender Trust admin request requires supported action and reason", () => {

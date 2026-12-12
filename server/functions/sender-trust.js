@@ -4,7 +4,8 @@
 const functions = require("firebase-functions/v1");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {emitNotification} = require("./communication-engine");
-const {adminCallable, tokenRoles: canonicalTokenRoles, hasPermission} = require("./admin-permissions");
+const {adminCallable} = require("./admin-permissions");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 function clean(value) {
   return `${value || ""}`.trim();
@@ -23,45 +24,16 @@ function normalizeTier(value, points = 0) {
   return ["new_sender", "active_sender", "regular_sender", "priority_sender", "platinum_sender"].includes(raw) ? raw : tierForPoints(points);
 }
 
-function tokenHasTrustAdminRole(token = {}) {
-  return hasPermission(canonicalTokenRoles(token), "risk.manage");
-}
-
 async function requireSenderTrustAdmin(db, context) {
   if (!context.auth || !context.auth.uid) {
     throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
   }
-  if (tokenHasTrustAdminRole(context.auth.token || {})) {
-    return {
-      uid: context.auth.uid,
-      email: clean(context.auth.token.email),
-      role: canonicalTokenRoles(context.auth.token || {})[0] || "risk_reviewer",
-    };
-  }
-  const email = clean(context.auth.token && context.auth.token.email).toLowerCase();
-  const candidates = [context.auth.uid];
-  if (email) candidates.push(email);
-  for (const id of candidates) {
-    const snapshot = await db.collection("adminUsers").doc(id).get();
-    if (!snapshot.exists) continue;
-    const data = snapshot.data() || {};
-    const status = clean(data.status || "active").toLowerCase();
-    const roles = canonicalTokenRoles(data);
-    if (["disabled", "inactive", "suspended", "revoked"].includes(status)) {
-      continue;
-    }
-    if (hasPermission(roles, "risk.manage")) {
-      return {
-        uid: context.auth.uid,
-        email: clean(context.auth.token.email || data.email),
-        role: roles[0],
-      };
-    }
-  }
-  throw new functions.https.HttpsError(
-      "permission-denied",
-      "Sender trust updates require Admin customer permissions.",
-  );
+  const actor = await resolveAdminActor(context, {
+    permission: "risk.manage",
+    message: "Sender trust updates require Admin customer permissions.",
+    db,
+  });
+  return {uid: actor.uid, email: actor.email, role: actor.roles[0]};
 }
 
 function trustActionRequest(data = {}) {
@@ -404,4 +376,4 @@ module.exports.awardRothTopUpProgression = awardRothTopUpProgression;
 module.exports.isSenderEligibleForRothProgression =
   isSenderEligibleForRothProgression;
 module.exports.trustActionRequest = trustActionRequest;
-module.exports.tokenHasTrustAdminRole = tokenHasTrustAdminRole;
+module.exports.requireSenderTrustAdmin = requireSenderTrustAdmin;

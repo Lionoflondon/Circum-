@@ -57,7 +57,12 @@ const functions = [...indexSource.matchAll(/exports\.([A-Za-z0-9_]+)\s*=\s*([\s\
     if (file === indexPath || file === sourcePath || file === registryPath || file === reportPath || !needle.test(body)) continue;
     callers.push(path.relative(root, file));
   }
-  const collections = [...new Set([...source.matchAll(/\.collection\(["']([^"']+)["']\)/g)].map((item) => item[1]))].sort();
+  const collections = new Set([...source.matchAll(/\.collection\(["']([^"']+)["']\)/g)].map((item) => item[1]));
+  // Include collections read through shared authorization helpers so this
+  // source-derived inventory does not hide the Admin authority dependency.
+  if (/require\(["']\.\/(?:admin-auth|admin-role-authority|admin-operations-authority)["']\)/.test(source)) {
+    collections.add("adminUsers");
+  }
   const secrets = [...new Set([
     ...[...source.matchAll(/["']([A-Z][A-Z0-9_]{3,})["']/g)].map((item) => item[1]).filter((item) => /SECRET|KEY|TOKEN|WEBHOOK/.test(item)),
     ...(endpoint.secretEnvironmentVariables || []).map((item) => item.key),
@@ -78,7 +83,7 @@ const functions = [...indexSource.matchAll(/exports\.([A-Za-z0-9_]+)\s*=\s*([\s\
     authRequired: /context\.auth|verifyIdToken|require[A-Z]/.test(source),
     appCheckRequired: runtimeOnly ? runtimeOnly.appCheckRequired : ["adminResolveAccess", "adminSaveGiftRequestEditor"].includes(name) || /app.?check|enforceAppCheck/i.test(source),
     secrets,
-    firestoreCollections: collections,
+    firestoreCollections: [...collections].sort(),
     externalProviders: /stripe/i.test(source) ? ["Stripe"] : [],
     idempotencyProtectionDetected: /idempoten|eventId|requestId|transaction|already[- ](?:exists|processed)|processedEvents/i.test(source),
     currentProductionRuntime: runtimeOnly ? "Runtime-only Cloud Run handler export; managed deployment disabled" : generation === "Gen 2" ? "Firebase Functions Gen 2 (Cloud Run managed) export" : "Firebase Functions Gen 1 export",

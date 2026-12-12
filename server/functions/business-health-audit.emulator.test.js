@@ -120,6 +120,7 @@ test("Business email invitations require verified email ownership", async () => 
 
 test("Operations member removal revokes IDs and canonical membership; missing reason cannot mutate", async () => {
   const admin = require("./admin-operations-authority");
+  await db.doc("adminUsers/operator").set({status: "active", role: "operations_admin"});
   const adminContext = {auth: {uid: "operator", token: {adminRole: "operations_admin"}}, app: {appId: "emulator"}};
   await db.doc("businessAccounts/admin-remove").set({ownerUid: "owner", teamMemberIds: ["member"], managerIds: ["member"], teamMembers: [{userId: "member", role: "admin", status: "active"}]});
   await db.doc("businessMemberships/admin-remove_member").set({businessId: "admin-remove", userId: "member", role: "admin", status: "active"});
@@ -175,6 +176,7 @@ test("zero Business invoice totals cannot fall back to stale amounts or debit a 
   await assert.rejects(payments._private.markInvoicePaid({businessId: invoiceId, invoiceId, amount: 10, method: "card"}), {code: "failed-precondition"});
   assert.equal((await db.doc(`business_wallets/${invoiceId}`).get()).data().balance, 20);
   assert.equal((await db.doc(`businessInvoices/${invoiceId}`).get()).data().status, "unpaid");
+  await db.doc("adminUsers/admin").set({status: "active", role: "super_admin"});
   const admin = {auth: {uid: "admin", token: {admin: true, role: "super_admin"}}, app: {appId: "audit"}};
   await assert.rejects(payments.adminCreateBusinessInvoice.run({businessId: invoiceId, total: 0, amount: 10, reason: "Zero validation"}, admin), {code: "invalid-argument"});
 });
@@ -263,6 +265,7 @@ body = value; return this;
     assert.equal(body.code, "permission-denied");
     assert.equal((await db.doc(`prescriptionPickups/${pickupId}`).get()).data().status, "scheduled");
   }
+  await db.doc("adminUsers/health-operations-admin").set({status: "active", role: "operations_admin"});
   token = {uid, role: "operations_admin"};
   for (const malformed of [{status: "unknown-status"}, {pickupId: "invalid/path"}, {driverId: 123}]) {
     await health.updateHealthPlusPickupStatus({...req, body: {...req.body, ...malformed}}, res);
@@ -331,7 +334,9 @@ return async () => {
 
 test("modern Health+ controls require existing records and commit their clinical audit atomically", async () => {
   const controls = require("./admin-operations-authority");
+  await db.doc("adminUsers/clinical-operator").set({status: "active", role: "operations_admin"});
   const admin = {auth: {uid: "clinical-operator", token: {adminRole: "operations_admin"}}, app: {appId: "audit"}};
+  await db.doc("adminUsers/non-clinical").set({status: "active", role: "finance_admin"});
   const finance = {auth: {uid: "non-clinical", token: {adminRole: "finance_admin"}}, app: {appId: "audit"}};
   for (const [operation, collection, field] of [["adminUpdateHealthPlusPickup", "prescriptionPickups", "pickupId"], ["adminUpdateHealthPlusSchedule", "recurringPickupSchedules", "scheduleId"], ["adminUpdateHealthPlusProfile", "healthPlusProfiles", "profileId"]]) {
     const id = `modern-${field}`;
@@ -420,6 +425,7 @@ test("mismatched Business invoice lines cannot create debt, invoice or audit rec
   const payments = require("./business-payments");
   const businessId = "invoice-mismatch-audit";
   await db.doc(`businessAccounts/${businessId}`).set({businessName: "Demo Business", outstandingInvoiceAmount: 0});
+  await db.doc("adminUsers/invoice-admin").set({status: "active", role: "super_admin"});
   const admin = {auth: {uid: "invoice-admin", token: {admin: true, role: "super_admin"}}, app: {appId: "audit"}};
   const beforeAudit = (await db.collection("adminAuditLogs").get()).size;
   for (const lineAmount of [9, 11]) {
@@ -434,6 +440,7 @@ test("matching decimal Business invoice lines create exactly the stated debt", a
   const payments = require("./business-payments");
   const businessId = "invoice-matching-audit";
   await db.doc(`businessAccounts/${businessId}`).set({businessName: "Demo Business", outstandingInvoiceAmount: 0});
+  await db.doc("adminUsers/invoice-admin").set({status: "active", role: "super_admin"});
   const admin = {auth: {uid: "invoice-admin", token: {admin: true, role: "super_admin"}}, app: {appId: "audit"}};
   await payments.adminCreateBusinessInvoice.run({businessId, total: 0.3, reason: "Pence precision test", supplier: {legalName: "Forged supplier"}, tax: {vatAmount: 99}, lineItems: [{description: "A", amount: 0.1}, {description: "B", amount: 0.2}]}, admin);
   const invoices = await db.collection("businessInvoices").where("businessId", "==", businessId).get();
@@ -450,6 +457,7 @@ test("Business invoice without explicit lines preserves its matching fallback li
   const payments = require("./business-payments");
   const businessId = "invoice-fallback-audit";
   await db.doc(`businessAccounts/${businessId}`).set({businessName: "Demo Business", outstandingInvoiceAmount: 0});
+  await db.doc("adminUsers/invoice-admin").set({status: "active", role: "super_admin"});
   const admin = {auth: {uid: "invoice-admin", token: {admin: true, role: "super_admin"}}, app: {appId: "audit"}};
   await payments.adminCreateBusinessInvoice.run({businessId, total: 12.5, reason: "Fallback test", description: "Services"}, admin);
   const invoices = await db.collection("businessInvoices").where("businessId", "==", businessId).get();

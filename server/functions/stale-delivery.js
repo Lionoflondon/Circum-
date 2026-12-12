@@ -2,20 +2,14 @@
 const functions = require("firebase-functions/v1");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const core = require("./stale-delivery-core");
+const {requireAdmin: requireCurrentAdmin} = require("./admin-auth");
 
 function text(value) {
   return `${value || ""}`.trim();
 }
 
-function requireAdmin(context) {
-  if (!context.auth || !context.auth.uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Sign in first.");
-  }
-  const token = context.auth.token || {};
-  if (token.admin !== true && token.superAdmin !== true && token.role !== "admin") {
-    throw new functions.https.HttpsError("permission-denied", "Admin access required.");
-  }
-  return context.auth.uid;
+async function requireAdmin(context) {
+  return requireCurrentAdmin(context, "Admin access required.");
 }
 
 function archivePatch({reason, actorUid, action = "admin_removed_stale"}) {
@@ -78,7 +72,7 @@ async function referencedPresenceDocs(db) {
 }
 
 exports.resolveStaleDeliveryLock = functions.https.onCall(async (data, context) => {
-  const actorUid = requireAdmin(context);
+  const actorUid = await requireAdmin(context);
   const deliveryId = text(data && data.deliveryId);
   const reason = text(data && data.reason);
   const requestedAction = text(data && data.action) || "admin_removed_stale";

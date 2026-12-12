@@ -41,7 +41,7 @@ test("admin rider approval enforces application compliance without blocking Stri
   assert.match(adminAuthority, /action === "approve"/);
   assert.match(adminAuthority, /overrideCompliance/);
   assert.match(adminAuthority, /isSuperAdminContext/);
-  assert.match(adminAuthority, /if \(!overrideCompliance \|\| !isSuperAdminContext\(context\)\)/);
+  assert.match(adminAuthority, /if \(!overrideCompliance \|\| !await isSuperAdminContext\(context\)\)/);
   assert.match(adminAuthority, /mandatory application, identity and document requirements pass/);
   assert.match(adminAuthority, /Super Admin compliance override requires a detailed reason/);
   assert.match(adminAuthority, /stripeAccountExists/);

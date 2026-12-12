@@ -2,7 +2,24 @@
 "use strict";
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {createHandlers} = require("./cloud-run-rider-finance-handlers");
+const Module = require("node:module");
+const firestore = require("firebase-admin/firestore");
+const records = new Map([["adminUsers/approved-admin", {role: "super_admin", status: "active"}]]);
+const db = {collection: (collection) => ({doc: (id) => ({get: async () => ({
+  exists: records.has(`${collection}/${id}`),
+  data: () => records.get(`${collection}/${id}`),
+})})})};
+const originalLoad = Module._load;
+let createHandlers;
+try {
+  Module._load = function(id, parent, isMain) {
+    if (id === "firebase-admin/firestore") return {...firestore, getFirestore: () => db};
+    return originalLoad.call(this, id, parent, isMain);
+  };
+  ({createHandlers} = require("./cloud-run-rider-finance-handlers"));
+} finally {
+  Module._load = originalLoad;
+}
 const {createPaymentFamilyServer} = require("./cloud-run-payment-family");
 const handlers = createHandlers("rider_payouts");
 

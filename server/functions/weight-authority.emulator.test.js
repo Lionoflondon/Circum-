@@ -25,6 +25,7 @@ async function fixture(id) {
     evidencePhotos: [`https://firebasestorage.googleapis.com/v0/b/demo-weight-authority.appspot.com/o/${encodeURIComponent(`delivery_weight_evidence/${id}/discrepancy/1.jpg`)}`]};
 }
 test("alias-only assigned Rider report, trusted review, Sender decision; price is server-derived", async () => {
+  await db.doc("adminUsers/support").set({status: "active", role: "support_agent"});
   const data = await fixture("valid");
   await assert.rejects(endpoints.reportLoadDiscrepancy.run(data, {}), {code: "unauthenticated"});
   await assert.rejects(endpoints.reportLoadDiscrepancy.run(data, sender), {code: "permission-denied"});

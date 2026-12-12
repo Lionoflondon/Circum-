@@ -5,9 +5,13 @@ const express = require("express");
 const {initializeApp, deleteApp} = require("firebase-admin/app");
 const {getAuth} = require("firebase-admin/auth");
 const {getAppCheck} = require("firebase-admin/app-check");
+const firestore = require("firebase-admin/firestore");
 let app; let server; let url;
 before(async () => {
   app = initializeApp({projectId: "demo-app-check-http"});
+  mock.method(firestore, "getFirestore", () => ({
+    collection: () => ({doc: () => ({get: async () => ({exists: false, data: () => ({})})})}),
+  }));
   mock.method(getAuth(), "verifyIdToken", async () => ({uid: "rider", role: "rider"}));
   mock.method(getAppCheck(), "verifyToken", async (token) => {
     if (token !== "valid-test-token") throw new Error("Invalid test token");

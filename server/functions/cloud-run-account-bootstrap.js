@@ -5,6 +5,7 @@ const http = require("node:http");
 const functions = require("firebase-functions/v1");
 const accountClosure = require("./account-closure");
 const {initializeApp, getApps} = require("firebase-admin/app");
+const {getFirestore} = require("firebase-admin/firestore");
 const {getAppCheck} = require("firebase-admin/app-check");
 const {getAuth} = require("firebase-admin/auth");
 const {resolveStripeRuntimeConfig} = require("./stripe-config");
@@ -15,6 +16,7 @@ const senderFinance = require("./sender-finance");
 const senderNotificationState = require("./sender-notification-state");
 const riderAccount = require("./rider-account");
 const rothLedger = require("./roth-ledger");
+const {createFirestoreRateLimiter} = require("./distributed-rate-limiter");
 
 const {createPasswordRecoveryHandler} = require("./password-recovery");
 
@@ -105,9 +107,11 @@ function createRateLimiter(options = {}) {
 
 function productionDependencies() {
   if (!getApps().length) initializeApp();
+  const db = getFirestore();
   const runtimeConfig = resolveStripeRuntimeConfig({});
   const stripe = require("stripe")(runtimeConfig.secretKey, {timeout: 8000, maxNetworkRetries: 1});
   return {
+    allowRequest: createFirestoreRateLimiter({db, limit: MAX_REQUESTS_PER_WINDOW, windowMs: WINDOW_MS, collection: "accountRequestRateLimits"}),
     verifyIdToken: (token) => getAuth().verifyIdToken(token, true),
     verifyAppCheck: (token) => getAppCheck().verifyToken(token),
     operations: {
@@ -137,7 +141,8 @@ function writeJson(response, status, body) {
 
 function createServer(options = {}) {
   const dependenciesFactory = options.dependenciesFactory || productionDependencies;
-  const allowRequest = options.allowRequest || createRateLimiter();
+  const localTestLimiter = createRateLimiter();
+  let allowRequest = options.allowRequest || null;
   let dependencies;
   return http.createServer((request, response) => {
     if (request.method === "GET" && ["/health", "/healthz"].includes(request.url)) {
@@ -167,6 +172,7 @@ function createServer(options = {}) {
       if (size > MAX_BODY_BYTES) return writeJson(response, 413, {error: {status: "INVALID_ARGUMENT", message: "Request too large."}});
       try {
         if (!dependencies) dependencies = dependenciesFactory();
+        if (!allowRequest) allowRequest = dependencies.allowRequest || localTestLimiter;
         const operation = dependencies.operations[name];
         const idToken = bearer(request);
         // Only recovery is signed-out. All existing account operations retain Auth.
@@ -192,7 +198,7 @@ function createServer(options = {}) {
             throw callableError("unauthenticated", "Sign in to continue.");
           }
         }
-        if (!allowRequest(`${uid || app.appId}:${name}`)) throw callableError("resource-exhausted", "Too many account requests. Try again shortly.");
+        if (!await allowRequest(`${uid || app.appId}:${name}`)) throw callableError("resource-exhausted", "Too many account requests. Try again shortly.");
         const payload = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
         // Firebase's installed callable SDK sends data:null for call() with no arguments.
         const data = payload && payload.data;
@@ -237,4 +243,4 @@ function createServer(options = {}) {
 
 if (require.main === module) createServer().listen(Number(process.env.PORT || 8080), "0.0.0.0");
 
-module.exports = {createRateLimiter, createServer, productionDependencies, routeName, MAX_BODY_BYTES};
+module.exports = {createFirestoreRateLimiter, createRateLimiter, createServer, productionDependencies, routeName, MAX_BODY_BYTES};

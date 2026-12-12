@@ -6,7 +6,7 @@ const Module = require("node:module");
 const actualFirestore = require("firebase-admin/firestore");
 
 function fixture({hasAccount = true, email = "target@example.test"} = {}) {
-  const docs = new Map([["adminUsers/operator", {active: true}], ["riderProfiles/target", {...(hasAccount ? {stripeConnectAccountId: "acct_target"} : {}), ...(email ? {email} : {})}]]);
+  const docs = new Map([["adminUsers/operator", {role: "super_admin", status: "active"}], ["riderProfiles/target", {...(hasAccount ? {stripeConnectAccountId: "acct_target"} : {}), ...(email ? {email} : {})}]]);
   const writes = [];
   let auditSequence = 0;
   const db = {collection: (collection) => ({add: async (data) => {
@@ -80,7 +80,8 @@ test("an active admin record without Rider review capability cannot delegate Con
   for (const operation of operations) {
     const f = fixture();
     const context = {...f.admin, auth: {...f.admin.auth, token: {role: "support_admin"}}};
-    await assert.rejects(f.rider[operation](f.stripe).run({riderId: "target"}, context), {code: "permission-denied"});
+    f.docs.set("adminUsers/operator", {role: "support_agent", status: "active"});
+    await assert.rejects(f.rider[operation](f.stripe).run({riderId: "target"}, context), {code: "permission-denied"}, operation);
     assert.equal(f.calls.length, 0, operation);
     assert.equal(f.writes.length, 0, operation);
   }

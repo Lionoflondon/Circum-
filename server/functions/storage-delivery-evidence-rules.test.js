@@ -17,12 +17,13 @@ before(async () => {
       rules: fs.readFileSync(`${__dirname}/../../storage.rules`, "utf8"),
     },
   });
-  await env.withSecurityRulesDisabled(async (c) =>
-    c
+  await env.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().doc("adminUsers/admin").set({status: "active", role: "operations_admin"});
+    await c
       .firestore()
       .doc("deliveryRequests/evidence-storage-job")
-      .set({riderId: "rider", senderId: "sender", status: "accepted"}),
-  );
+      .set({riderId: "rider", senderId: "sender", status: "accepted"});
+  });
 });
 after(async () => env.cleanup());
 const path = "delivery_weight_evidence/evidence-storage-job/pickup/123.jpg";

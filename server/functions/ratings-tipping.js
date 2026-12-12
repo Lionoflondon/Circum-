@@ -8,6 +8,7 @@ const tipRefunds = require("./tip-refunds");
 const rothLedger = require("./roth-ledger");
 const communication = require("./communication-engine");
 const {senderPaymentCallable} = require("./sender-app-check");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const text = (value) => `${value || ""}`.trim();
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
@@ -17,12 +18,10 @@ function requireAuth(context) {
   return {uid: context.auth.uid, email: context.auth.token.email || ""};
 }
 
-function isRatingAdmin(context) {
-  const token = context.auth && context.auth.token || {};
-  const role = text(token.role || token.adminRole).toLowerCase();
-  const roles = Array.isArray(token.roles) ? token.roles.map((value) => text(value).toLowerCase()) : [];
-  return token.admin === true || token.super_admin === true ||
-    [role, ...roles].some((value) => ["super_admin", "operations_admin", "support_agent", "driver_manager"].includes(value));
+async function isRatingAdmin(context) {
+  if (!context.auth) return false;
+  const actor = await resolveAdminActor(context, {allowMissingRole: true});
+  return actor.roles.some((role) => ["super_admin", "operations_admin", "support_agent", "driver_manager"].includes(role));
 }
 
 function asHttpsError(error) {
@@ -425,7 +424,7 @@ async function reportRating(data, context) {
   const rating = await ratingRef.get();
   if (!rating.exists) throw new functions.https.HttpsError("not-found", "Rating not found.");
   const record = rating.data() || {};
-  const admin = isRatingAdmin(context);
+  const admin = await isRatingAdmin(context);
   if (!admin && ![record.senderId, record.customerId, record.riderId, record.driverId].includes(actor.uid)) {
     throw new functions.https.HttpsError("permission-denied", "You cannot report this rating.");
   }
@@ -771,7 +770,7 @@ exports.processStripeTipDispute = processStripeTipDispute;
 
 exports.refundDeliveryTip = (stripe) => functions.https.onCall(async (data, context) => {
   const actor = requireAuth(context);
-  if (!isRatingAdmin(context)) throw new functions.https.HttpsError("permission-denied", "Support approval is required for a tip refund.");
+  if (!await isRatingAdmin(context)) throw new functions.https.HttpsError("permission-denied", "Support approval is required for a tip refund.");
   const reason = text(data && data.reason);
   if (!["duplicate_charge", "unauthorised_payment", "fraud", "serious_service_failure"].includes(reason)) {
     throw new functions.https.HttpsError("invalid-argument", "Choose an approved tip refund reason.");

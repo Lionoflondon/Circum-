@@ -10,6 +10,7 @@ const {requireDispatchablePresence, dispatchablePresenceDecision} = require("./r
 const deviceTokenAuthority = require("./device-token-authority");
 const qaPublic = require("./qa-public-delivery");
 const {canonicalDeepLink} = require("./notification-deep-links");
+const {resolveAdminActor} = require("./admin-role-authority");
 
 const cleanText = (value, fallback = "") => {
   if (value === undefined || value === null) return fallback;
@@ -110,13 +111,11 @@ const getRiderProfile = async (db, riderId) => {
   return null;
 };
 
-const canOverrideVehicleMismatch = (context, data) => {
+const canOverrideVehicleMismatch = async (context, data) => {
   if (!data || data.adminVehicleOverride !== true) return false;
-  const token = context.auth && context.auth.token || {};
-  const role = cleanText(token.role || token.adminRole || token.claims && token.claims.role).toLowerCase();
-  const roles = Array.isArray(token.roles) ? token.roles.map((item) => cleanText(item).toLowerCase()) : [];
-  return token.super_admin === true || token.admin === true ||
-    [role, ...roles].some((item) => ["super_admin", "operations_admin", "ops_admin"].includes(item));
+  if (!context.auth) return false;
+  const actor = await resolveAdminActor(context, {allowMissingRole: true});
+  return actor.roles.some((role) => ["super_admin", "operations_admin"].includes(role));
 };
 
 const notifySender = async (deliveryRequest, payload) => {
@@ -244,7 +243,7 @@ const acceptRideRequests = riderCallable(async (data, context) => {
     }
 
     if (!riderVehicleMatchesRequest(rider, deliveryRequest) &&
-        !canOverrideVehicleMismatch(context, data)) {
+        !await canOverrideVehicleMismatch(context, data)) {
       throw new functions.https.HttpsError("failed-precondition", "Your registered vehicle is not suitable for this delivery.");
     }
 

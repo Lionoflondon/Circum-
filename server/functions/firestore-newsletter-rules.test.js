@@ -92,6 +92,7 @@ test("actual admin callables enforce authentication and server-resolved roles", 
       }), {code: "permission-denied"});
     }
   }
+  await db.doc("adminUsers/test-analytics").set({status: "active", role: "analytics_viewer"});
   const analytics = {...appContext, auth: {uid: "test-analytics", token: {role: "analytics_viewer"}}};
   await assert.rejects(newsletter.adminExportNewsletterSubscribers.run({}, analytics), {code: "permission-denied"});
   assert.equal((await newsletter.adminNewsletterDashboard.run({}, analytics)).ok, true);
@@ -116,6 +117,7 @@ test("active audience export paginates without leaking tokens or suppressed reco
     }
   }
   await batch.commit();
+  await db.doc("adminUsers/test-export").set({status: "active", role: "operations_admin"});
   const context = {app: {appId: "test-app"}, auth: {uid: "test-export", token: {role: "operations_admin"}}};
   const first = await newsletter.adminExportNewsletterSubscribers.run({}, context);
   assert.equal(first.records.length, 500);
