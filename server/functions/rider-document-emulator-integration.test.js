@@ -25,13 +25,15 @@ process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
 const {getFirestore} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const functions = require("./index");
+const documentFixture = (name) => require("node:fs").readFileSync(
+    require("node:path").join(__dirname, "test-fixtures", "rider-documents", name));
 const db = getFirestore();
 const bucket = getStorage().bucket();
 
-function file(side, content) {
+function file(side) {
   return {
     side,
-    base64: Buffer.from(content).toString("base64"),
+    base64: documentFixture(`${side}.jpg`).toString("base64"),
     mimeType: "image/jpeg",
     fileName: `${side}.jpg`,
   };
@@ -41,7 +43,7 @@ test("multipart document callable writes both sides and canonical pending metada
   const result = await functions.submitRiderDocument.run({
     documentType: "driving_licence",
     idempotencyKey: "integration-upload-001",
-    files: [file("front", "front"), file("back", "back")],
+    files: [file("front"), file("back")],
     approved: true,
     dispatchEligible: true,
     storagePath: "client-controlled/path",
@@ -67,7 +69,7 @@ test("invalid multipart document is rejected before any Storage or Firestore wri
       functions.submitRiderDocument.run({
         documentType: "driving_licence",
         idempotencyKey: "integration-invalid-001",
-        files: [file("front", "front"), {...file("back", "back"), base64: "not-base64"}],
+        files: [file("front"), {...file("back"), base64: "not-base64"}],
       }, {auth: {uid: "rider-invalid", token: {email: "invalid@example.test"}}}),
   );
   const documents = await db.collection("riderDocuments")
@@ -81,7 +83,7 @@ test("replaying an upload request does not create duplicate records or objects",
   const request = {
     documentType: "driving_licence",
     idempotencyKey: "integration-replay-001",
-    files: [file("front", "front-replay"), file("back", "back-replay")],
+    files: [file("front"), file("back")],
   };
   const context = {auth: {uid: "rider-replay", token: {email: "replay@example.test"}}};
 
@@ -100,7 +102,7 @@ test("replaying an upload request does not create duplicate records or objects",
 test("legacy clients without an upload request key remain compatible", async () => {
   const result = await functions.submitRiderDocument.run({
     documentType: "insurance",
-    fileBase64: Buffer.from("legacy-insurance").toString("base64"),
+    fileBase64: documentFixture("identity.pdf").toString("base64"),
     contentType: "application/pdf",
     fileName: "insurance.pdf",
   }, {auth: {uid: "rider-legacy", token: {email: "legacy@example.test"}}});
@@ -118,7 +120,7 @@ test("legacy document section acknowledgements derive from uploads without writi
   const acknowledge = (section, extra = {}) => functions.updateRiderApplicationSection.run({section, status: "submitted", ...extra}, context);
   await assert.rejects(acknowledge("identity_verification"), {code: "failed-precondition"});
   for (const [type, section, mime] of [["passport", "identity_verification", "application/pdf"], ["right_to_work", "right_to_work", "image/jpeg"], ["insurance", "vehicle_documents", "application/pdf"]]) {
-    await functions.submitRiderDocument.run({documentType: type, idempotencyKey: `legacy-section-${type}`, fileBase64: Buffer.from("synthetic evidence").toString("base64"), contentType: mime, fileName: "evidence"}, context);
+    await functions.submitRiderDocument.run({documentType: type, idempotencyKey: `legacy-section-${type}`, fileBase64: documentFixture(mime === "image/jpeg" ? "front.jpg" : "identity.pdf").toString("base64"), contentType: mime, fileName: "evidence"}, context);
     const before = (await db.collection("riderProfiles").doc(uid).get()).data();
     assert.equal((await acknowledge(section)).derivedFromDocuments, true);
     assert.equal((await acknowledge(section)).status, "submitted");
@@ -137,7 +139,7 @@ test("legacy document section acknowledgements derive from uploads without writi
 test("legacy multipart section acknowledgement preserves backend review and application state", async () => {
   const uid = "legacy-multipart-section";
   const context = {auth: {uid, token: {}}};
-  await functions.submitRiderDocument.run({documentType: "driving_licence", files: [file("front", "front"), file("back", "back")], idempotencyKey: "legacy-multipart-section"}, context);
+  await functions.submitRiderDocument.run({documentType: "driving_licence", files: [file("front"), file("back")], idempotencyKey: "legacy-multipart-section"}, context);
   await db.collection("riderApplications").doc(uid).set({status: "under_review", sectionStatus: {identity_verification: "needs_attention"}});
   const before = (await db.collection("riderApplications").doc(uid).get()).data();
   const result = await functions.updateRiderApplicationSection.run({section: "identity_verification", status: "submitted"}, context);
