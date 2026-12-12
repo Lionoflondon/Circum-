@@ -15,3 +15,4 @@ jobs:
         with:
           persist-credentials: false
       - run: node scripts/verify-staging-workflow-identity.cjs release_public_website
+      - run: node scripts/check-staging-exchange.cjs release_public_website
