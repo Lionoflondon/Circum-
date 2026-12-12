@@ -22,7 +22,13 @@ async function main() {
     {method:'POST',redirect:'error',headers:{Authorization:'Bearer '+access_token,'Content-Type':'application/json'},
       body:JSON.stringify({scope:['https://www.googleapis.com/auth/cloud-platform'],lifetime:'300s'})});
   const own = await mint(workflow);
-  assert(own.ok,'Own staging identity HTTP '+own.status);
+  if (!own.ok) {
+    const failure=(await own.json()).error || {};
+    const detail=(failure.details||[]).find(d=>d.reason)||{};
+    const reason=/^[A-Z_]+$/.test(detail.reason)?detail.reason:'UNSPECIFIED';
+    const permission=/^[a-zA-Z.]+$/.test(detail.metadata?.permission)?detail.metadata.permission:'unspecified';
+    throw Error('Own staging identity HTTP '+own.status+' '+reason+' '+permission);
+  }
   const {accessToken} = await own.json();
   assert(accessToken);
   for(const other of workflows.filter(w=>w!==workflow)) {
